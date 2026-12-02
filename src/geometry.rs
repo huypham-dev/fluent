@@ -26,7 +26,11 @@ impl Rect {
     }
 }
 
+/// The visible bar strip.
 pub const BAR_SIZE: Size = Size { width: 132.0, height: 40.0 };
+/// Transparent room in the bar window where an action's tooltip shows.
+pub const BAR_TOOLTIP_ROOM: f64 = 28.0;
+pub const BAR_WINDOW: Size = Size { width: BAR_SIZE.width, height: BAR_SIZE.height + BAR_TOOLTIP_ROOM };
 const POINTER_GAP: f64 = 12.0;
 
 /// The visible card, and the transparent room around it for the arrow and the shadow.
@@ -54,6 +58,30 @@ pub fn bar_position(pointer: Point, bar: Size, work_area: Rect) -> Point {
         x: clamp(pointer.x - bar.width / 2.0, work_area.x, work_area.x + work_area.width - bar.width),
         y: clamp(y, work_area.y, work_area.y + work_area.height - bar.height),
     }
+}
+
+pub struct BarPlacement {
+    /// Top-left of the whole bar window.
+    pub window: Point,
+    /// The tooltip room is above the strip, away from a selection below it.
+    pub tooltip_above: bool,
+}
+
+/// Places the bar window so its strip keeps the pointer gap and the tooltip room faces away
+/// from the selection.
+pub fn bar_placement(pointer: Point, work_area: Rect) -> BarPlacement {
+    BarPlacement {
+        window: bar_position(pointer, BAR_WINDOW, work_area),
+        tooltip_above: pointer.y - POINTER_GAP - BAR_WINDOW.height >= work_area.y,
+    }
+}
+
+/// The visible strip inside the bar window's frame, in the frame's own units (points on macOS,
+/// pixels on Windows). Only the strip counts as the bar for clicks.
+pub fn bar_strip(frame: Rect, tooltip_above: bool) -> Rect {
+    let height = frame.height * BAR_SIZE.height / BAR_WINDOW.height;
+    let y = if tooltip_above { frame.y + frame.height - height } else { frame.y };
+    Rect { y, height, ..frame }
 }
 
 /// Where the selection probably is, from the drag that made it.
@@ -121,6 +149,57 @@ mod tests {
     #[test]
     fn flips_the_bar_below_when_no_room_above() {
         assert_eq!(bar_position(p(500.0, 20.0), BAR, AREA), p(440.0, 32.0));
+    }
+
+    #[test]
+    fn places_the_tooltip_room_above_the_bar_strip() {
+        let placed = bar_placement(p(500.0, 400.0), AREA);
+        assert!(placed.tooltip_above);
+        // The visible strip keeps the 12px gap to the pointer; the room sits above it.
+        assert_eq!(placed.window, p(434.0, 320.0));
+        assert_eq!(strip_of(&placed), Rect { x: 434.0, y: 348.0, width: 132.0, height: 40.0 });
+    }
+
+    #[test]
+    fn flips_the_bar_and_its_tooltip_room_below_when_no_room_above() {
+        // 70px leaves room for the strip but not for the tooltip above it.
+        let placed = bar_placement(p(500.0, 70.0), AREA);
+        assert!(!placed.tooltip_above);
+        assert_eq!(placed.window, p(434.0, 82.0));
+        assert_eq!(strip_of(&placed), Rect { x: 434.0, y: 82.0, width: 132.0, height: 40.0 });
+    }
+
+    #[test]
+    fn keeps_the_whole_bar_window_inside_the_work_area() {
+        for pointer in [p(0.0, 0.0), p(1000.0, 0.0), p(0.0, 800.0), p(1000.0, 800.0)] {
+            let placed = bar_placement(pointer, AREA);
+            assert!(placed.window.x >= 0.0 && placed.window.y >= 0.0);
+            assert!(placed.window.x + BAR_WINDOW.width <= 1000.0);
+            assert!(placed.window.y + BAR_WINDOW.height <= 800.0);
+        }
+    }
+
+    fn strip_of(placed: &BarPlacement) -> Rect {
+        let frame = Rect { x: placed.window.x, y: placed.window.y, width: BAR_WINDOW.width, height: BAR_WINDOW.height };
+        bar_strip(frame, placed.tooltip_above)
+    }
+
+    #[test]
+    fn the_strip_excludes_the_tooltip_room() {
+        let frame = Rect { x: 100.0, y: 200.0, width: 132.0, height: 68.0 };
+        let above = bar_strip(frame, true);
+        assert_eq!(above, Rect { x: 100.0, y: 228.0, width: 132.0, height: 40.0 });
+        assert!(!above.contains(p(110.0, 210.0)));
+        let below = bar_strip(frame, false);
+        assert_eq!(below, Rect { x: 100.0, y: 200.0, width: 132.0, height: 40.0 });
+        assert!(!below.contains(p(110.0, 255.0)));
+    }
+
+    #[test]
+    fn the_strip_scales_with_a_frame_in_pixels() {
+        // Windows reports the frame in physical pixels; at 150% the room is 42px.
+        let frame = Rect { x: 0.0, y: 0.0, width: 198.0, height: 102.0 };
+        assert_eq!(bar_strip(frame, true), Rect { x: 0.0, y: 42.0, width: 198.0, height: 60.0 });
     }
 
     #[test]

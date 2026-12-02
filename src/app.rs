@@ -4,7 +4,7 @@
 use crate::actions::ActionId;
 use crate::capture::{Capture, CaptureOptions, capture_selection, new_marker};
 use crate::cli::{CliErrorKind, CliEvent, CliOptions, CliRun, run_cli};
-use crate::geometry::{BAR_SIZE, Point, PopupSide, bar_position, popup_centered, popup_placement, selection_anchor};
+use crate::geometry::{Point, PopupSide, bar_placement, bar_strip, popup_centered, popup_placement, selection_anchor};
 use crate::held_keys::HeldKeys;
 use crate::platform::{self, HookEvent};
 use crate::selection_detector::{MouseInfo, SelectionDetector};
@@ -372,7 +372,7 @@ impl App {
 
     fn is_inside_own_window(&self, point: Point) -> bool {
         let inside = |visible: bool, window: &slint::Window| visible && platform::window_frame(window).contains(point);
-        inside(self.bar_visible.get(), self.bar.window())
+        self.is_inside_bar(point)
             || inside(self.popup_open.get(), self.popup.window())
             || inside(self.settings_open.get(), self.settings_window.window())
     }
@@ -380,7 +380,7 @@ impl App {
     fn on_mouse_down(&self, info: MouseInfo) {
         self.detector.borrow_mut().mouse_down(info);
         self.press_point.set(Some(info.point));
-        if !(self.bar_visible.get() && platform::window_frame(self.bar.window()).contains(info.point)) {
+        if !self.is_inside_bar(info.point) {
             self.hide_bar();
         }
         // Like a page's translate bubble, a click anywhere else dismisses the popup.
@@ -408,14 +408,21 @@ impl App {
             thread::spawn(move || *source.lock().unwrap() = platform::frontmost_bundle_id());
         }
         let display = platform::display_at(pointer);
-        let at = bar_position(display.to_logical(pointer), BAR_SIZE, display.logical_work_area());
-        self.bar.window().set_position(platform::window_position(display.to_screen(at), &display));
+        let placed = bar_placement(display.to_logical(pointer), display.logical_work_area());
+        self.bar.set_tip_above(placed.tooltip_above);
+        self.bar.window().set_position(platform::window_position(display.to_screen(placed.window), &display));
         let _ = self.bar.show();
         platform::configure_bar(self.bar.window());
         self.bar.set_shown(true);
         self.bar_visible.set(true);
         self.log("bar-shown", &[]);
         self.bar_timer.start(TimerMode::SingleShot, BAR_TIMEOUT, || with_app(|app| app.hide_bar()));
+    }
+
+    /// Only the visible strip counts: a click in the transparent tooltip room is a click elsewhere.
+    fn is_inside_bar(&self, point: Point) -> bool {
+        self.bar_visible.get()
+            && bar_strip(platform::window_frame(self.bar.window()), self.bar.get_tip_above()).contains(point)
     }
 
     fn hide_bar(&self) {

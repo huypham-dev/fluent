@@ -1,0 +1,221 @@
+//! Drives the Slint windows headlessly with Slint's testing backend and mock time.
+
+use crate::{Bar, Popup};
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementRoot, mock_elapsed_time};
+use slint::platform::WindowEvent;
+use slint::{ComponentHandle, LogicalPosition};
+use std::time::Duration;
+
+const ICON_LABELS: [&str; 3] = ["Draft", "Explain", "Translate"];
+
+fn init() {
+    i_slint_backend_testing::init_no_event_loop();
+}
+
+fn bar(tip_above: bool) -> Bar {
+    let bar = Bar::new().unwrap();
+    bar.set_tip_above(tip_above);
+    bar.set_shown(true);
+    bar.show().unwrap();
+    settle();
+    bar
+}
+
+fn popup(kind: &str) -> Popup {
+    let popup = Popup::new().unwrap();
+    popup.set_kind(kind.into());
+    popup.set_side("below".into());
+    popup.set_result("Some text".into());
+    popup.set_shown(true);
+    popup.show().unwrap();
+    settle();
+    popup
+}
+
+/// Runs pending change handlers and instantiates conditional elements.
+fn settle() {
+    mock_elapsed_time(Duration::ZERO);
+}
+
+fn button(root: &impl ElementRoot, label: &str) -> ElementHandle {
+    let found: Vec<_> = ElementHandle::find_by_accessible_label(root, label)
+        .filter(|e| e.accessible_role() == Some(AccessibleRole::Button))
+        .collect();
+    assert_eq!(found.len(), 1, "one button labelled {label}");
+    found.into_iter().next().unwrap()
+}
+
+fn center(element: &ElementHandle) -> LogicalPosition {
+    let at = element.absolute_position();
+    let size = element.size();
+    LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0)
+}
+
+fn move_pointer(window: &slint::Window, position: LogicalPosition) {
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    settle();
+}
+
+fn bubble(root: &impl ElementRoot) -> Option<ElementHandle> {
+    ElementHandle::find_by_element_id(root, "Tooltip::bubble").next()
+}
+
+/// The text of the tooltip that is showing, if any.
+fn tooltip(root: &impl ElementRoot) -> Option<String> {
+    let bubble = bubble(root)?;
+    let label = ElementHandle::find_by_element_id(root, "Tooltip::label").next().expect("tooltip label");
+    assert!(bubble.is_valid());
+    Some(label.accessible_label().unwrap_or_default().to_string())
+}
+
+enum Host {
+    Bar(Bar),
+    Popup(Popup),
+}
+
+impl Host {
+    fn window(&self) -> &slint::Window {
+        match self {
+            Host::Bar(bar) => bar.window(),
+            Host::Popup(popup) => popup.window(),
+        }
+    }
+
+    fn tooltip(&self) -> Option<String> {
+        match self {
+            Host::Bar(bar) => tooltip(bar),
+            Host::Popup(popup) => tooltip(popup),
+        }
+    }
+
+    fn bubble(&self) -> Option<ElementHandle> {
+        match self {
+            Host::Bar(bar) => bubble(bar),
+            Host::Popup(popup) => bubble(popup),
+        }
+    }
+}
+
+/// An icon-only control, the window it lives in and its expected tooltip.
+struct Target {
+    name: &'static str,
+    text: &'static str,
+    host: Host,
+    element: ElementHandle,
+    above: bool,
+}
+
+fn bar_targets(tip_above: bool) -> Vec<Target> {
+    ICON_LABELS
+        .into_iter()
+        .map(|label| {
+            let bar = bar(tip_above);
+            let element = button(&bar, label);
+            Target { name: label, text: label, host: Host::Bar(bar), element, above: tip_above }
+        })
+        .collect()
+}
+
+fn targets() -> Vec<Target> {
+    let mut all = bar_targets(true);
+    for (name, kind) in [("session close", "session"), ("message close", "message")] {
+        let popup = popup(kind);
+        let element = button(&popup, "Close");
+        all.push(Target { name, text: "Close", host: Host::Popup(popup), element, above: false });
+    }
+    all
+}
+
+#[test]
+fn icon_controls_have_accessible_labels() {
+    init();
+    let bar = bar(true);
+    for label in ICON_LABELS {
+        button(&bar, label);
+    }
+    for kind in ["session", "message"] {
+        button(&popup(kind), "Close");
+    }
+}
+
+#[test]
+fn tooltip_shows_after_delay() {
+    init();
+    for target in targets() {
+        assert_eq!(target.host.tooltip(), None, "{}: hidden at first", target.name);
+        move_pointer(target.host.window(), center(&target.element));
+        mock_elapsed_time(Duration::from_millis(399));
+        assert_eq!(target.host.tooltip(), None, "{}: hidden before 400 ms", target.name);
+        mock_elapsed_time(Duration::from_millis(2));
+        assert_eq!(target.host.tooltip().as_deref(), Some(target.text), "{}: shown after 400 ms", target.name);
+    }
+}
+
+#[test]
+fn tooltip_hides_on_leave() {
+    init();
+    for target in targets() {
+        move_pointer(target.host.window(), center(&target.element));
+        mock_elapsed_time(Duration::from_millis(500));
+        assert!(target.host.tooltip().is_some(), "{}: shown", target.name);
+        move_pointer(target.host.window(), LogicalPosition::new(1.0, 1.0));
+        assert_eq!(target.host.tooltip(), None, "{}: hidden at once on leave", target.name);
+    }
+}
+
+#[test]
+fn tooltip_hides_on_press() {
+    init();
+    for target in targets() {
+        let at = center(&target.element);
+        move_pointer(target.host.window(), at);
+        mock_elapsed_time(Duration::from_millis(500));
+        let button = slint::platform::PointerEventButton::Left;
+        target.host.window().dispatch_event(WindowEvent::PointerPressed { position: at, button });
+        settle();
+        assert_eq!(target.host.tooltip(), None, "{}: hidden on press", target.name);
+        mock_elapsed_time(Duration::from_millis(1000));
+        assert_eq!(target.host.tooltip(), None, "{}: stays hidden until the pointer leaves", target.name);
+    }
+}
+
+fn overlaps(a: &ElementHandle, b: &ElementHandle) -> bool {
+    let (pa, sa, pb, sb) = (a.absolute_position(), a.size(), b.absolute_position(), b.size());
+    pa.x < pb.x + sb.width && pb.x < pa.x + sa.width && pa.y < pb.y + sb.height && pb.y < pa.y + sa.height
+}
+
+fn assert_clear_of_target(target: &Target) {
+    move_pointer(target.host.window(), center(&target.element));
+    mock_elapsed_time(Duration::from_millis(500));
+    let bubble = target.host.bubble().unwrap_or_else(|| panic!("{}: tooltip shown", target.name));
+    assert!(!overlaps(&bubble, &target.element), "{}: tooltip covers the control", target.name);
+    let (b, e) = (bubble.absolute_position(), target.element.absolute_position());
+    if target.above {
+        assert!(b.y + bubble.size().height <= e.y, "{}: tooltip above the control", target.name);
+    } else {
+        assert!(b.y >= e.y + target.element.size().height, "{}: tooltip below the control", target.name);
+    }
+    // The tooltip stays inside the window, so it is never clipped.
+    let window = target.host.window().size().to_logical(target.host.window().scale_factor());
+    assert!(b.x >= 0.0 && b.y >= 0.0, "{}: inside the window", target.name);
+    assert!(b.x + bubble.size().width <= window.width, "{}: inside the window", target.name);
+    assert!(b.y + bubble.size().height <= window.height, "{}: inside the window", target.name);
+}
+
+#[test]
+fn tooltip_does_not_overlap_target() {
+    init();
+    for target in targets().iter().chain(&bar_targets(false)) {
+        assert_clear_of_target(target);
+    }
+}
+
+#[test]
+fn labelled_button_has_no_tooltip() {
+    init();
+    let popup = popup("session");
+    let copy = button(&popup, "Copy");
+    move_pointer(popup.window(), center(&copy));
+    mock_elapsed_time(Duration::from_millis(1000));
+    assert_eq!(tooltip(&popup), None);
+}

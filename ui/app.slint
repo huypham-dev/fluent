@@ -18,6 +18,8 @@ global Theme {
     out property <color> success-fill: dark ? #2e9e64 : #1f9d5c;
     out property <color> key: dark ? #ffffff1a : #0000000f;
     out property <color> hover: dark ? #ffffff14 : #0000000d;
+    // How long the pointer rests on an icon-only control before its tooltip shows.
+    out property <duration> tooltip-delay: 400ms;
 
     // Each action has its own color, so the popup shows at a glance which one is open:
     // peach for Draft reply, amber for Explain, mint for Translate. White text reads on all.
@@ -59,9 +61,22 @@ component PlainButton inherits Rectangle {
     in property <bool> done;
     in property <color> fg: Theme.text;
     in property <color> accent: Theme.accent;
+    // Shown on hover, and read as the button's name, when it has no text.
+    in property <string> tooltip;
+    out property <bool> tooltip-shown;
+    // A press hides the tooltip until the pointer leaves.
+    property <bool> tooltip-dismissed;
     callback clicked;
     height: 30px;
     min-width: 30px;
+    accessible-role: button;
+    accessible-label: text != "" ? text : tooltip;
+    accessible-enabled: enabled;
+    accessible-action-default => {
+        if (root.enabled) {
+            root.clicked();
+        }
+    }
     border-radius: 8px;
     border-width: primary || done ? 0 : 1px;
     border-color: Theme.line;
@@ -102,6 +117,75 @@ component PlainButton inherits Rectangle {
             if (root.enabled) {
                 root.clicked();
             }
+        }
+        changed has-hover => {
+            if (!self.has-hover) {
+                root.tooltip-shown = false;
+                root.tooltip-dismissed = false;
+            }
+        }
+        changed pressed => {
+            if (self.pressed) {
+                root.tooltip-shown = false;
+                root.tooltip-dismissed = true;
+            }
+        }
+    }
+    Timer {
+        interval: Theme.tooltip-delay;
+        running: root.text == "" && root.tooltip != "" && touch.has-hover && !root.tooltip-shown && !root.tooltip-dismissed;
+        triggered => {
+            root.tooltip-shown = true;
+        }
+    }
+}
+
+// A short label next to a hovered icon-only control. It is placed in the coordinates of its
+// parent, which must be drawn after the target's siblings so nothing paints over it.
+component Tooltip {
+    in property <string> text;
+    in property <bool> shown;
+    // The bar is always dark, so its tooltip is too.
+    in property <bool> dark;
+    in property <length> target-x;
+    in property <length> target-y;
+    in property <length> target-width;
+    in property <length> target-height;
+    // Above or below the target, centered on it or aligned to its right edge.
+    in property <bool> above;
+    in property <bool> align-end;
+    // The width the bubble must stay within, so the window never clips it.
+    in property <length> bounds-width;
+    property <length> gap: 6px;
+    property <length> inset: 2px;
+    // The anchor point; the bubble hangs from it.
+    x: align-end ? target-x + target-width : target-x + target-width / 2;
+    y: above ? target-y - gap : target-y + target-height + gap;
+    width: 0;
+    height: 0;
+    if root.shown: bubble := Rectangle {
+        width: label.preferred-width + 12px;
+        height: label.preferred-height + 6px;
+        x: clamp(root.align-end ? -self.width : -self.width / 2, root.inset - root.x, root.bounds-width - root.inset - root.x - self.width);
+        y: root.above ? -self.height : 0;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: root.dark ? #ffffff1a : Theme.line;
+        background: root.dark ? #1f1f23f2 : Theme.card;
+        drop-shadow-blur: 6px;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-color: #00000026;
+        opacity: 0;
+        animate opacity { duration: 120ms; easing: ease-out; }
+        init => {
+            self.opacity = 1;
+        }
+        label := Text {
+            text: root.text;
+            font-size: 12px;
+            color: root.dark ? white : Theme.text;
+            vertical-alignment: center;
+            horizontal-alignment: center;
         }
     }
 }
@@ -171,14 +255,41 @@ export struct Hint {
 export component Bar inherits Window {
     // Set false on hide and true on show, so the bar fades in.
     in property <bool> shown;
+    // The tooltip room is above the strip when true, below it when false; the controller
+    // puts it on the side away from the selection.
+    in property <bool> tip-above: true;
     callback run(string);
     title: "Fluent";
     no-frame: true;
     always-on-top: true;
+    // The 40px strip plus 28px of transparent room for a tooltip (see geometry::BAR_WINDOW).
     width: 132px;
-    height: 40px;
+    height: 68px;
     background: transparent;
+
+    // The hovered action and where it is, in window coordinates.
+    property <string> hovered;
+    property <length> hovered-x;
+    property <length> hovered-y;
+    property <length> hovered-width;
+    property <length> hovered-height;
+    property <bool> tip-shown;
+    // A click hides the tooltip until the pointer leaves the action.
+    property <bool> tip-dismissed;
+
+    pure function label(action: string) -> string {
+        return action == "explain" ? "Explain" : action == "translate" ? "Translate" : "Draft";
+    }
+
+    changed shown => {
+        root.hovered = "";
+        root.tip-shown = false;
+        root.tip-dismissed = false;
+    }
+
     Rectangle {
+        y: root.tip-above ? root.height - 40px : 0;
+        height: 40px;
         border-radius: 10px;
         background: #1f1f23f2;
         border-width: 1px;
@@ -197,6 +308,11 @@ export component Bar inherits Window {
                 // The bar is always dark, so it uses the dark-mode action colors.
                 background: touch.has-hover ? (action == "explain" ? #d1931a66 : action == "translate" ? #26a88166 : #ec7a4f66) : transparent;
                 animate background { duration: 100ms; }
+                accessible-role: button;
+                accessible-label: root.label(action);
+                accessible-action-default => {
+                    root.run(action);
+                }
                 Icon {
                     name: action;
                     width: 18px;
@@ -208,9 +324,48 @@ export component Bar inherits Window {
                     clicked => {
                         root.run(action);
                     }
+                    changed has-hover => {
+                        if (self.has-hover) {
+                            root.hovered = action;
+                            root.hovered-x = parent.absolute-position.x;
+                            root.hovered-y = parent.absolute-position.y;
+                            root.hovered-width = parent.width;
+                            root.hovered-height = parent.height;
+                        } else if (root.hovered == action) {
+                            root.hovered = "";
+                        }
+                        root.tip-shown = false;
+                        root.tip-dismissed = false;
+                    }
+                    changed pressed => {
+                        if (self.pressed) {
+                            root.tip-shown = false;
+                            root.tip-dismissed = true;
+                        }
+                    }
                 }
             }
         }
+    }
+
+    Timer {
+        interval: Theme.tooltip-delay;
+        running: root.hovered != "" && !root.tip-shown && !root.tip-dismissed;
+        triggered => {
+            root.tip-shown = true;
+        }
+    }
+
+    Tooltip {
+        text: root.label(root.hovered);
+        shown: root.tip-shown && root.hovered != "" && root.shown;
+        dark: true;
+        above: root.tip-above;
+        target-x: root.hovered-x;
+        target-y: root.hovered-y;
+        target-width: root.hovered-width;
+        target-height: root.hovered-height;
+        bounds-width: root.width;
     }
 }
 
@@ -273,6 +428,12 @@ export component Popup inherits Window {
     property <bool> can-copy: kind == "session" && !generating && result != "";
     property <color> tint: Theme.tint(action);
     property <color> tint-soft: Theme.tint-soft(action);
+    // The close button whose tooltip shows, in window coordinates. Only one kind is on screen.
+    property <bool> close-tip;
+    property <length> close-x;
+    property <length> close-y;
+    property <length> close-width;
+    property <length> close-height;
 
     title: "Fluent";
     no-frame: true;
@@ -291,7 +452,7 @@ export component Popup inherits Window {
             reject
         }
 
-      Rectangle {
+      stage := Rectangle {
         // Fades in and settles a few points toward the selection.
         opacity: root.shown ? 1 : 0;
         y: root.shown ? 0 : root.side == "above" ? 4px : -4px;
@@ -408,14 +569,22 @@ export component Popup inherits Window {
                             color: root.copied ? Theme.success : Theme.muted;
                         }
                     }
-                    PlainButton {
+                    session-close := PlainButton {
                         icon: "close";
+                        tooltip: "Close";
                         width: 24px;
                         height: 24px;
                         border-width: 0;
                         fg: Theme.muted;
                         clicked => {
                             root.dismiss();
+                        }
+                        changed tooltip-shown => {
+                            root.close-x = self.absolute-position.x;
+                            root.close-y = self.absolute-position.y;
+                            root.close-width = self.width;
+                            root.close-height = self.height;
+                            root.close-tip = self.tooltip-shown;
                         }
                     }
                 }
@@ -692,16 +861,24 @@ export component Popup inherits Window {
                     }
                 }
             }
-            PlainButton {
+            message-close := PlainButton {
                 x: parent.width - 38px;
                 y: 14px;
                 width: 24px;
                 height: 24px;
                 icon: "close";
+                tooltip: "Close";
                 border-width: 0;
                 fg: Theme.muted;
                 clicked => {
                     root.dismiss();
+                }
+                changed tooltip-shown => {
+                    root.close-x = self.absolute-position.x;
+                    root.close-y = self.absolute-position.y;
+                    root.close-width = self.width;
+                    root.close-height = self.height;
+                    root.close-tip = self.tooltip-shown;
                 }
             }
             VerticalLayout {
@@ -746,6 +923,18 @@ export component Popup inherits Window {
                     }
                 }
             }
+        }
+
+        // Drawn last, so the card's content never covers it.
+        Tooltip {
+            text: "Close";
+            shown: root.close-tip && root.shown;
+            target-x: root.close-x - stage.absolute-position.x;
+            target-y: root.close-y - stage.absolute-position.y;
+            target-width: root.close-width;
+            target-height: root.close-height;
+            align-end: true;
+            bounds-width: stage.width;
         }
       }
     }

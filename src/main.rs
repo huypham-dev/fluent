@@ -14,6 +14,8 @@ mod selection_detector;
 mod session;
 mod settings;
 mod store;
+#[cfg(test)]
+mod ui_tests;
 
 slint::include_modules!();
 
