@@ -49,9 +49,9 @@ Or download the installer for your computer:
 
 | Computer | Download |
 |---|---|
-| Mac with Apple silicon (M1 or later) | [Fluent-0.0.7-arm64.dmg](https://github.com/huypham-dev/fluent/releases/download/v0.0.7/Fluent-0.0.7-arm64.dmg) |
-| Mac with an Intel processor | [Fluent-0.0.7.dmg](https://github.com/huypham-dev/fluent/releases/download/v0.0.7/Fluent-0.0.7.dmg) |
-| Windows (64-bit) | [Fluent.Setup.0.0.7.exe](https://github.com/huypham-dev/fluent/releases/download/v0.0.7/Fluent.Setup.0.0.7.exe) |
+| Mac with Apple silicon (M1 or later) | [Fluent-0.0.8-arm64.dmg](https://github.com/huypham-dev/fluent/releases/download/v0.0.8/Fluent-0.0.8-arm64.dmg) |
+| Mac with an Intel processor | [Fluent-0.0.8.dmg](https://github.com/huypham-dev/fluent/releases/download/v0.0.8/Fluent-0.0.8.dmg) |
+| Windows (64-bit) | [Fluent.Setup.0.0.8.exe](https://github.com/huypham-dev/fluent/releases/download/v0.0.8/Fluent.Setup.0.0.8.exe) |
 
 Newer versions, if any, are on the [latest release](https://github.com/huypham-dev/fluent/releases/latest) page.
 
