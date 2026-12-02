@@ -204,13 +204,13 @@ fn main() {
     settings.set_cli_path("/Users/a/.local/bin/claude".into());
     settings.set_status("Saved".into());
     settings.set_status_kind("saved".into());
-    save_png(&render(&settings_window, (500.0, 640.0), 2.0), &out.join("8-settings.png"));
+    save_png(&render(&settings_window, (500.0, 680.0), 2.0), &out.join("8-settings.png"));
     settings.global::<Palette>().set_color_scheme(slint::language::ColorScheme::Dark);
     settings.set_hook_running(false);
     settings.set_can_save(true);
     settings.set_status("".into());
     settings.set_status_kind("".into());
-    save_png(&render(&settings_window, (500.0, 640.0), 2.0), &out.join("9-settings-dark.png"));
+    save_png(&render(&settings_window, (500.0, 680.0), 2.0), &out.join("9-settings-dark.png"));
 
     // The GIF, from the popup frames.
     let first = &frames[0].0;

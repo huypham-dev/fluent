@@ -778,12 +778,15 @@ component Row inherits HorizontalLayout {
     in property <string> label;
     in property <string> help;
     in property <bool> first;
+    // One width for every control, so they share a left and a right edge.
+    in property <length> control-width: 196px;
     padding-left: 12px;
     padding-right: 12px;
     padding-top: 11px;
     padding-bottom: 11px;
     spacing: 16px;
-    min-height: 44px;
+    // No min-height here: it would replace the computed one, and a full window would then
+    // squeeze the rows' padding instead of scrolling.
     VerticalLayout {
         horizontal-stretch: 1;
         alignment: center;
@@ -804,6 +807,7 @@ component Row inherits HorizontalLayout {
     }
     // Keeps controls at their own height when the label wraps to two lines.
     VerticalLayout {
+        width: root.control-width;
         alignment: center;
         @children
     }
@@ -839,7 +843,7 @@ export component SettingsWindow inherits Window {
     title: "Fluent Settings";
     always-on-top: true;
     width: 500px;
-    height: 640px;
+    height: 680px;
     background: Theme.bg;
 
     VerticalLayout {
@@ -874,7 +878,7 @@ export component SettingsWindow inherits Window {
                         label: "Hotkey";
                         help: "Shows the icon bar for selected text.";
                         ComboBox {
-                            width: 196px;
+                            height: 30px;
                             model: root.hotkey-labels;
                             current-index <=> root.hotkey-index;
                             selected => {
@@ -886,10 +890,14 @@ export component SettingsWindow inherits Window {
                     Row {
                         label: "Show icon bar automatically";
                         help: "Appears after you select text with the mouse.";
-                        Switch {
-                            checked <=> root.auto-bar;
-                            toggled => {
-                                root.changed();
+                        // Stays at its own width, against the right edge of the control column.
+                        HorizontalLayout {
+                            alignment: end;
+                            Switch {
+                                checked <=> root.auto-bar;
+                                toggled => {
+                                    root.changed();
+                                }
                             }
                         }
                     }
@@ -900,7 +908,6 @@ export component SettingsWindow inherits Window {
                         label: "Primary language";
                         help: "Used for explanations and translations.";
                         Field {
-                            width: 196px;
                             text <=> root.primary-language;
                             edited => {
                                 root.changed();
@@ -912,7 +919,6 @@ export component SettingsWindow inherits Window {
                         label: "Secondary language";
                         help: "Text in your primary language is translated into this one.";
                         Field {
-                            width: 196px;
                             text <=> root.secondary-language;
                             edited => {
                                 root.changed();
@@ -926,7 +932,7 @@ export component SettingsWindow inherits Window {
                         label: "Model";
                         help: "For Draft reply and Translate. Explain always uses Haiku.";
                         ComboBox {
-                            width: 196px;
+                            height: 30px;
                             model: root.model-labels;
                             current-index <=> root.model-index;
                             selected => {
@@ -946,8 +952,12 @@ export component SettingsWindow inherits Window {
                         }
                     }
                     Divider { }
+                    // Stacked, so a long path fits; padded like a Row.
                     VerticalLayout {
-                        padding: 12px;
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        padding-top: 11px;
+                        padding-bottom: 11px;
                         spacing: 6px;
                         alignment: start;
                         Text {
