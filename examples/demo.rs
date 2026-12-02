@@ -436,6 +436,8 @@ fn main() {
     desktop.show().unwrap();
     let desktop_surface = Surface::new(take(), WIDTH, HEIGHT);
     let bar = Bar::new().unwrap();
+    // The strip at the top, so the 132x40 surface shows it and leaves out the tooltip room.
+    bar.set_tip_above(false);
     bar.show().unwrap();
     let bar_surface = Surface::new(take(), 132, 40);
     let popup = Popup::new().unwrap();

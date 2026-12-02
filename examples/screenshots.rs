@@ -61,6 +61,22 @@ fn render(window: &MinimalSoftwareWindow, logical: (f32, f32), scale: f32) -> Sh
     Shot { rgba, width, height }
 }
 
+/// Rests the pointer at a logical point long enough for a tooltip to show.
+fn hover(window: &MinimalSoftwareWindow, at: (f32, f32), logical: (f32, f32)) {
+    window.dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(at.0, at.1) });
+    // Runs the hover change handlers, which start the tooltip timer.
+    slint::platform::update_timers_and_animations();
+    std::thread::sleep(std::time::Duration::from_millis(450));
+    slint::platform::update_timers_and_animations();
+    // Drawing creates the tooltip, which then fades in before the frame that is saved.
+    render(window, logical, 1.0);
+}
+
+fn leave(window: &MinimalSoftwareWindow) {
+    window.dispatch_event(WindowEvent::PointerExited);
+    slint::platform::update_timers_and_animations();
+}
+
 fn save_png(shot: &Shot, path: &Path) {
     let file = std::fs::File::create(path).unwrap();
     let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), shot.width, shot.height);
@@ -117,10 +133,23 @@ fn main() {
 
     // Icon bar
     let bar = Bar::new().unwrap();
+    bar.set_tip_above(false);
     bar.show().unwrap();
     bar.set_shown(true);
     std::thread::sleep(std::time::Duration::from_millis(300));
-    save_png(&render(&take(), (132.0, 40.0), 2.0), &out.join("1-bar.png"));
+    let bar_window = take();
+    // The strip alone, without the transparent tooltip room below it.
+    save_png(&render(&bar_window, (132.0, 40.0), 2.0), &out.join("1-bar.png"));
+
+    // A tooltip on the Translate action, below the strip and then above it.
+    let bar_size = (132.0, 68.0);
+    hover(&bar_window, (107.0, 20.0), bar_size);
+    save_png(&render(&bar_window, bar_size, 2.0), &out.join("1-bar-tooltip-below.png"));
+    leave(&bar_window);
+    bar.set_tip_above(true);
+    hover(&bar_window, (107.0, 48.0), bar_size);
+    save_png(&render(&bar_window, bar_size, 2.0), &out.join("1-bar-tooltip-above.png"));
+    leave(&bar_window);
 
     let popup = Popup::new().unwrap();
     popup.show().unwrap();
@@ -170,6 +199,11 @@ fn main() {
     popup.set_error_needs_settings(true);
     save_png(&render(&popup_window, size, 2.0), &out.join("5-translate-failed.png"));
 
+    // The close button's tooltip; with no side the card starts 23px down.
+    hover(&popup_window, (492.0, 49.0), size);
+    save_png(&render(&popup_window, size, 2.0), &out.join("5-close-tooltip.png"));
+    leave(&popup_window);
+
     // The permission message.
     popup.set_kind("message".into());
     popup.set_message_title("Fluent needs Accessibility access".into());
@@ -186,6 +220,9 @@ fn main() {
     popup.set_hints(hints(&[("esc", "Close")]));
     save_png(&render(&popup_window, size, 2.0), &out.join("7-translate-dark.png"));
     frames.push((render(&popup_window, size, 1.5), 150));
+    hover(&popup_window, (492.0, 54.0), size);
+    save_png(&render(&popup_window, size, 2.0), &out.join("7-close-tooltip-dark.png"));
+    leave(&popup_window);
 
     // Settings, in light and dark.
     let settings = SettingsWindow::new().unwrap();
