@@ -42,4 +42,5 @@ panic = "abort"
 [dev-dependencies]
 color_quant = "1.1.0"
 gif = "0.14.2"
+i-slint-backend-testing = "=1.18.1"
 slint = { version = "1.18.1", default-features = false, features = ["std", "renderer-software", "compat-1-2"] }

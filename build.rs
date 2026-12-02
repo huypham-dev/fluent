@@ -4,7 +4,10 @@ fn main() {
         Ok("macos") => "cupertino",
         _ => "fluent",
     };
-    let config = slint_build::CompilerConfiguration::new().with_style(style.into());
+    // The UI tests find elements with Slint's testing API, which needs debug info; release
+    // builds leave it out.
+    let debug_info = std::env::var("PROFILE").as_deref() != Ok("release");
+    let config = slint_build::CompilerConfiguration::new().with_style(style.into()).with_debug_info(debug_info);
     slint_build::compile_with_config("ui/app.slint", config).expect("the UI compiles");
 
     #[cfg(windows)]
