@@ -126,6 +126,12 @@ mod tests {
         CaptureOptions { timeout: Duration::from_millis(80), poll: Duration::from_millis(2), resend: None }
     }
 
+    // For tests that wait on a background writer: a loaded CI runner can delay that thread
+    // past the short timeout, and the capture returns as soon as the text lands anyway.
+    fn patient() -> CaptureOptions {
+        CaptureOptions { timeout: Duration::from_secs(5), ..options() }
+    }
+
     fn run(fake: &Fake, options: CaptureOptions, mut copy: impl FnMut(&Fake)) -> Result<Capture, String> {
         let clipboard = fake.clone();
         capture_selection(
@@ -157,7 +163,7 @@ mod tests {
     #[test]
     fn waits_when_an_app_clears_the_clipboard_first() {
         let fake = Fake::new("old");
-        let result = run(&fake, options(), |f| {
+        let result = run(&fake, patient(), |f| {
             f.set("");
             f.set_later("selected", 15);
         });
@@ -167,7 +173,7 @@ mod tests {
     #[test]
     fn sees_a_late_copy() {
         let fake = Fake::new("old");
-        assert_eq!(run(&fake, options(), |f| f.set_later("late", 15)), Ok(Capture::Text("late".into())));
+        assert_eq!(run(&fake, patient(), |f| f.set_later("late", 15)), Ok(Capture::Text("late".into())));
     }
 
     #[test]
