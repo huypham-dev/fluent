@@ -27,7 +27,7 @@ use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{TrayIcon, TrayIconBuilder};
 
 const COPIED_CLOSE_DELAY: Duration = Duration::from_millis(700);
-const BAR_TIMEOUT: Duration = Duration::from_millis(4000);
+const BAR_TIMEOUT: Duration = Duration::from_millis(10_000);
 const HOTKEY_KEY_GRACE: Duration = Duration::from_millis(600);
 const HOTKEY_RELEASE_TIMEOUT: Duration = Duration::from_millis(1000);
 const PERMISSION_POLL: Duration = Duration::from_millis(2000);
