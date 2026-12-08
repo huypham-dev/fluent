@@ -35,7 +35,9 @@ impl Model {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub hotkey: String,
-    pub model: Model,
+    pub draft_model: Model,
+    pub explain_model: Model,
+    pub translate_model: Model,
     pub cli_path: String,
     pub primary_language: String,
     pub secondary_language: String,
@@ -55,7 +57,9 @@ pub fn defaults() -> Settings {
     let home = dirs::home_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     Settings {
         hotkey: HOTKEYS[0].to_string(),
-        model: Model::Sonnet,
+        draft_model: Model::Sonnet,
+        explain_model: Model::Sonnet,
+        translate_model: Model::Sonnet,
         cli_path: default_cli_path(cfg!(windows), &home),
         primary_language: "Vietnamese".into(),
         secondary_language: "English".into(),
@@ -73,12 +77,17 @@ pub fn parse_settings(raw: &Value, defaults: &Settings) -> Settings {
     let empty = Map::new();
     let input = raw.as_object().unwrap_or(&empty);
     let get = |key: &str| input.get(key);
+    let model = |key: &str| get(key).and_then(Value::as_str).and_then(Model::from_key);
+    // Older versions saved one "model", used by Draft reply and Translate.
+    let shared = model("model");
     Settings {
         hotkey: get("hotkey")
             .and_then(Value::as_str)
             .filter(|h| HOTKEYS.contains(h))
             .map_or_else(|| defaults.hotkey.clone(), str::to_string),
-        model: get("model").and_then(Value::as_str).and_then(Model::from_key).unwrap_or(defaults.model),
+        draft_model: model("draftModel").or(shared).unwrap_or(defaults.draft_model),
+        explain_model: model("explainModel").unwrap_or(defaults.explain_model),
+        translate_model: model("translateModel").or(shared).unwrap_or(defaults.translate_model),
         cli_path: non_empty(get("cliPath")).unwrap_or_else(|| defaults.cli_path.clone()),
         primary_language: non_empty(get("primaryLanguage")).unwrap_or_else(|| defaults.primary_language.clone()),
         secondary_language: non_empty(get("secondaryLanguage")).unwrap_or_else(|| defaults.secondary_language.clone()),
@@ -103,7 +112,9 @@ pub fn save_settings(path: &Path, settings: &Settings) -> std::io::Result<()> {
     }
     let value = json!({
         "hotkey": settings.hotkey,
-        "model": settings.model.key(),
+        "draftModel": settings.draft_model.key(),
+        "explainModel": settings.explain_model.key(),
+        "translateModel": settings.translate_model.key(),
         "cliPath": settings.cli_path,
         "primaryLanguage": settings.primary_language,
         "secondaryLanguage": settings.secondary_language,
@@ -122,7 +133,9 @@ mod tests {
     fn defaults() -> Settings {
         Settings {
             hotkey: "Control+Alt+R".into(),
-            model: Model::Sonnet,
+            draft_model: Model::Sonnet,
+            explain_model: Model::Sonnet,
+            translate_model: Model::Sonnet,
             cli_path: "/default/claude".into(),
             primary_language: "Vietnamese".into(),
             secondary_language: "English".into(),
@@ -139,10 +152,19 @@ mod tests {
     #[test]
     fn keeps_valid_values() {
         let parsed = parse_settings(
-            &json!({ "model": "haiku", "autoBar": false, "primaryLanguage": "Japanese", "hotkey": "Control+Alt+D" }),
+            &json!({
+                "draftModel": "haiku",
+                "explainModel": "haiku",
+                "translateModel": "haiku",
+                "autoBar": false,
+                "primaryLanguage": "Japanese",
+                "hotkey": "Control+Alt+D"
+            }),
             &defaults(),
         );
-        assert_eq!(parsed.model, Model::Haiku);
+        assert_eq!(parsed.draft_model, Model::Haiku);
+        assert_eq!(parsed.explain_model, Model::Haiku);
+        assert_eq!(parsed.translate_model, Model::Haiku);
         assert!(!parsed.auto_bar);
         assert_eq!(parsed.primary_language, "Japanese");
         assert_eq!(parsed.hotkey, "Control+Alt+D");
@@ -153,6 +175,9 @@ mod tests {
         for raw in [
             json!({ "hotkey": "Control+Q" }),
             json!({ "model": "gpt" }),
+            json!({ "draftModel": "gpt" }),
+            json!({ "explainModel": 5 }),
+            json!({ "translateModel": "" }),
             json!({ "cliPath": 5 }),
             json!({ "cliPath": "  " }),
             json!({ "primaryLanguage": "" }),
@@ -164,6 +189,18 @@ mod tests {
         ] {
             assert_eq!(parse_settings(&raw, &defaults()), defaults(), "{raw}");
         }
+    }
+
+    #[test]
+    fn moves_the_old_shared_model_to_draft_and_translate() {
+        let parsed = parse_settings(&json!({ "model": "haiku" }), &defaults());
+        assert_eq!(parsed.draft_model, Model::Haiku);
+        assert_eq!(parsed.translate_model, Model::Haiku);
+        // The old setting never applied to Explain.
+        assert_eq!(parsed.explain_model, Model::Sonnet);
+        let parsed = parse_settings(&json!({ "model": "haiku", "draftModel": "sonnet" }), &defaults());
+        assert_eq!(parsed.draft_model, Model::Sonnet);
+        assert_eq!(parsed.translate_model, Model::Haiku);
     }
 
     #[test]
@@ -179,10 +216,18 @@ mod tests {
     fn saves_and_loads_with_the_electron_key_names() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("nested").join("settings.json");
-        save_settings(&path, &Settings { model: Model::Haiku, ..defaults() }).unwrap();
-        assert_eq!(load_settings(&path, &defaults()).model, Model::Haiku);
+        let saved = Settings {
+            draft_model: Model::Haiku,
+            explain_model: Model::Haiku,
+            translate_model: Model::Haiku,
+            ..defaults()
+        };
+        save_settings(&path, &saved).unwrap();
+        assert_eq!(load_settings(&path, &defaults()), saved);
         let raw: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(raw["model"], "haiku");
+        assert_eq!(raw["draftModel"], "haiku");
+        assert_eq!(raw["explainModel"], "haiku");
+        assert_eq!(raw["translateModel"], "haiku");
         assert_eq!(raw["cliPath"], "/default/claude");
     }
 

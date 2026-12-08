@@ -137,9 +137,9 @@ copy, then restores your clipboard, and shows nothing if no text is selected. On
 the hotkey always shows the bar, because the simulated copy could interrupt a command
 running in a terminal.
 
-The hotkey, Draft reply and Translate model, CLI path, languages, and automatic icon bar
-can be changed under **Settings…** in the tray menu. Explain always uses Haiku, so it
-responds faster.
+The hotkey, the model for each action, CLI path, languages, and automatic icon bar can be
+changed under **Settings…** in the tray menu. Every action uses Sonnet by default; choose
+Haiku for faster responses.
 
 ## Your style
 

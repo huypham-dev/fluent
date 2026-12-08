@@ -1,4 +1,4 @@
-use crate::settings::Model;
+use crate::settings::{Model, Settings};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActionId {
@@ -51,10 +51,13 @@ impl ActionId {
         [ActionId::Draft, ActionId::Explain, ActionId::Translate].into_iter().find(|a| a.key() == key)
     }
 
-    /// Explain favors speed. Translate stays on the chosen model because Haiku often picks
-    /// the wrong target language when it must choose between the primary and secondary one.
-    pub fn model(self, chosen: Model) -> Model {
-        if self == ActionId::Explain { Model::Haiku } else { chosen }
+    /// The model the user chose for this action, for the first result and its follow-ups.
+    pub fn model(self, settings: &Settings) -> Model {
+        match self {
+            ActionId::Draft => settings.draft_model,
+            ActionId::Explain => settings.explain_model,
+            ActionId::Translate => settings.translate_model,
+        }
     }
 }
 
@@ -70,16 +73,16 @@ mod tests {
     }
 
     #[test]
-    fn uses_the_chosen_model_for_draft_and_translate() {
-        for action in [ActionId::Draft, ActionId::Translate] {
-            assert_eq!(action.model(Model::Sonnet), Model::Sonnet);
-            assert_eq!(action.model(Model::Haiku), Model::Haiku);
-        }
-    }
-
-    #[test]
-    fn always_uses_haiku_for_explain() {
-        assert_eq!(ActionId::Explain.model(Model::Sonnet), Model::Haiku);
+    fn uses_the_model_chosen_for_each_action() {
+        let settings = Settings {
+            draft_model: Model::Haiku,
+            explain_model: Model::Sonnet,
+            translate_model: Model::Haiku,
+            ..crate::settings::defaults()
+        };
+        assert_eq!(ActionId::Draft.model(&settings), Model::Haiku);
+        assert_eq!(ActionId::Explain.model(&settings), Model::Sonnet);
+        assert_eq!(ActionId::Translate.model(&settings), Model::Haiku);
     }
 
     #[test]
