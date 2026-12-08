@@ -24,15 +24,15 @@ Never translate product names, code, commands, file paths, URLs, identifiers, or
     }
 }
 
-/// Added after any Explain task, so follow-ups work whatever the user wrote.
-const EXPLAIN_HISTORY: &str = "Any <earlier_answer> and <earlier_instruction> tags are the earlier turns of this conversation, oldest first. Use them as context.";
+/// Added after any task that is a conversation, so follow-ups work whatever the user wrote.
+const HISTORY: &str = "Any <earlier_answer> and <earlier_instruction> tags are the earlier turns of this conversation, oldest first. Use them as context.";
 
 /// An empty `task` means the default one.
 pub fn system_prompt(action: ActionId, languages: &Languages, task: &str) -> String {
     let task = if task.is_empty() { default_task(action) } else { task };
     let mut task = task.replace("{primary}", languages.primary).replace("{secondary}", languages.secondary);
-    if action == ActionId::Explain {
-        task = format!("{task}\n{EXPLAIN_HISTORY}");
+    if action != ActionId::Translate {
+        task = format!("{task}\n{HISTORY}");
     }
     format!("{task}\n\n{SHARED_RULES}")
 }
@@ -143,6 +143,13 @@ mod tests {
         // Explain still needs to be told what the history tags mean.
         let explain = system_prompt(ActionId::Explain, &LANGS, "Be brief.");
         assert!(explain.contains("<earlier_answer>"));
+    }
+
+    #[test]
+    fn chat_actions_explain_the_history_tags() {
+        assert!(sys(ActionId::Draft).contains("<earlier_answer>"));
+        assert!(sys(ActionId::Explain).contains("<earlier_answer>"));
+        assert!(!sys(ActionId::Translate).contains("<earlier_answer>"));
     }
 
     #[test]

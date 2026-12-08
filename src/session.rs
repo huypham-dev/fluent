@@ -54,7 +54,7 @@ pub struct ActionSession {
     last_prompt: String,
     previous_result: String,
     received_text: bool,
-    /// Earlier turns of an Explain conversation. Kept in memory only.
+    /// Earlier turns of a Draft or Explain conversation. Kept in memory only.
     history: Vec<Turn>,
     /// Joins the history once its answer starts, so an unanswered question is left out.
     pending_turn: Option<Turn>,
@@ -79,7 +79,7 @@ impl ActionSession {
         self.config.action
     }
 
-    /// The conversation before the latest answer, oldest first. Empty except for Explain.
+    /// The conversation before the latest answer, oldest first. Empty for Translate.
     pub fn earlier_messages(&self) -> Vec<EarlierMessage> {
         // A failed question has the previous answer back as the latest one, so leave it out.
         let pending = self.pending_turn.as_ref().filter(|_| self.state.phase != Phase::Failed);
@@ -110,16 +110,10 @@ impl ActionSession {
         }
         let follow_up = FollowUp { history: &self.history, current_result: &self.state.result, instruction };
         let prompt = user_prompt(&self.config.selected_text, Some(follow_up));
-        // Draft and Translate rewrite one result, so only Explain is a conversation.
-        self.pending_turn = (self.config.action == ActionId::Explain)
+        // Translate rewrites one result; Draft and Explain are conversations.
+        self.pending_turn = (self.config.action != ActionId::Translate)
             .then(|| Turn { answer: self.state.result.clone(), instruction: instruction.to_string() });
         Some(self.run(prompt))
-    }
-
-    pub fn set_result(&mut self, text: &str) {
-        if self.state.phase != Phase::Generating {
-            self.state.result = text.to_string();
-        }
     }
 
     /// Makes events from the running generation stale. The caller stops the process.
@@ -246,15 +240,6 @@ mod tests {
     }
 
     #[test]
-    fn draft_shows_only_the_latest_result() {
-        let mut s = session();
-        let run = s.start();
-        finish(&mut s, &run, &["First"], Ok(()));
-        s.submit_input("Shorter").unwrap();
-        assert_eq!(shown(&s), []);
-    }
-
-    #[test]
     fn accumulates_text_and_becomes_ready() {
         let mut s = session();
         let run = s.start();
@@ -275,13 +260,12 @@ mod tests {
     }
 
     #[test]
-    fn sends_the_edited_result_in_a_follow_up() {
+    fn sends_the_current_result_in_a_follow_up() {
         let mut s = session();
         let run = s.start();
         finish(&mut s, &run, &["First"], Ok(()));
-        s.set_result("My edit");
         let follow = s.submit_input("shorter").unwrap();
-        assert!(follow.request.prompt.contains("My edit"));
+        assert!(follow.request.prompt.contains("First"));
         assert!(follow.request.prompt.contains("shorter"));
         assert!(follow.request.prompt.contains("Review my PR?"));
         finish(&mut s, &follow, &["Short"], Ok(()));
@@ -289,15 +273,14 @@ mod tests {
     }
 
     #[test]
-    fn restores_the_edit_when_a_follow_up_fails_with_no_output() {
+    fn restores_the_result_when_a_follow_up_fails_with_no_output() {
         let mut s = session();
         let run = s.start();
         finish(&mut s, &run, &["First"], Ok(()));
-        s.set_result("My edit");
         let follow = s.submit_input("shorter").unwrap();
         finish(&mut s, &follow, &[], Err(error(CliErrorKind::Timeout, "slow")));
         assert_eq!(s.state.phase, Phase::Failed);
-        assert_eq!(s.state.result, "My edit");
+        assert_eq!(s.state.result, "First");
     }
 
     #[test]
@@ -305,7 +288,6 @@ mod tests {
         let mut s = session();
         let run = s.start();
         finish(&mut s, &run, &["First"], Ok(()));
-        s.set_result("My edit");
         let follow = s.submit_input("shorter").unwrap();
         finish(&mut s, &follow, &[], Err(error(CliErrorKind::Timeout, "slow")));
         let retry = s.retry();
@@ -334,15 +316,6 @@ mod tests {
         let mut s = session();
         s.start();
         assert!(s.submit_input("   ").is_none());
-    }
-
-    #[test]
-    fn ignores_edits_while_generating() {
-        let mut s = session();
-        let run = s.start();
-        s.on_text(run.id, "x");
-        s.set_result("mine");
-        assert_eq!(s.state.result, "x");
     }
 
     /// An Explain session that has shown its first explanation, "First".
@@ -405,15 +378,30 @@ mod tests {
     }
 
     #[test]
-    fn rewrite_actions_do_not_keep_a_conversation() {
-        for action in [ActionId::Draft, ActionId::Translate] {
-            let mut s = session_for(action);
-            let run = s.start();
-            finish(&mut s, &run, &["First"], Ok(()));
-            ask(&mut s, "shorter", "Second");
-            let prompt = ask(&mut s, "friendlier", "Third");
-            assert!(!prompt.contains("<earlier_answer>"));
-            assert!(!prompt.contains("shorter"));
-        }
+    fn translate_does_not_keep_a_conversation() {
+        let mut s = session_for(ActionId::Translate);
+        let run = s.start();
+        finish(&mut s, &run, &["First"], Ok(()));
+        ask(&mut s, "shorter", "Second");
+        let prompt = ask(&mut s, "friendlier", "Third");
+        assert!(!prompt.contains("<earlier_answer>"));
+        assert!(!prompt.contains("shorter"));
+        assert!(s.earlier_messages().is_empty());
+    }
+
+    #[test]
+    fn draft_remembers_earlier_drafts() {
+        let mut s = session();
+        let run = s.start();
+        finish(&mut s, &run, &["First"], Ok(()));
+        let prompt = ask(&mut s, "shorter", "Second");
+        assert!(prompt.contains("<current_result>\nFirst\n</current_result>"));
+        let prompt = ask(&mut s, "friendlier", "Third");
+        assert!(prompt.contains("<earlier_answer>\nFirst\n</earlier_answer>"));
+        assert!(prompt.contains("<earlier_instruction>\nshorter\n</earlier_instruction>"));
+        assert_eq!(
+            shown(&s),
+            [(false, "First".into()), (true, "shorter".into()), (false, "Second".into()), (true, "friendlier".into()),]
+        );
     }
 }

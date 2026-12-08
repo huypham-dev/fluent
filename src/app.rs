@@ -263,14 +263,6 @@ impl App {
         let popup = &self.popup;
         popup.on_dismiss(|| with_app(|app| app.close_popup()));
         popup.on_copy(|| with_app(|app| app.copy_result()));
-        popup.on_edited(|text| {
-            with_app(|app| {
-                if let Some(session) = app.session.borrow_mut().as_mut() {
-                    session.set_result(&text);
-                }
-                app.render_session();
-            })
-        });
         popup.on_submit(|text| {
             let mut sent = false;
             with_app(|app| {
@@ -589,7 +581,7 @@ impl App {
         self.popup.set_kind("session".into());
         self.popup.set_heading(info.title.into());
         self.popup.set_action(action.key().into());
-        self.popup.set_editable(info.editable);
+        self.popup.set_enter_copies(info.enter_copies);
         self.popup.set_input_label(info.input_label.into());
         self.popup.set_source(source.into());
         let quick: Vec<SharedString> = action.quick(&settings).into_iter().map(Into::into).collect();
@@ -643,7 +635,7 @@ impl App {
             self.copied.set(false);
         }
         let popup = &self.popup;
-        // Edits live in the text area, so only generation updates may replace its content.
+        // Only generation updates change the conversation, which keeps a text selection alive.
         if generating || self.last_phase.get() != Some(state.phase) {
             let earlier: Vec<ChatMessage> = session
                 .earlier_messages()
@@ -669,10 +661,10 @@ impl App {
             error.is_some_and(|e| matches!(e.kind, CliErrorKind::NotFound | CliErrorKind::Unsupported)),
         );
         popup.set_copied(self.copied.get());
-        let editable = session.action().info().editable;
+        let enter_copies = session.action().info().enter_copies;
         let can_copy = !generating && !popup.get_result().trim().is_empty();
-        let hints: Vec<Hint> = if editable && can_copy {
-            vec![hint("⏎", "Copy"), hint("⇧⏎", "New line"), hint("esc", "Close")]
+        let hints: Vec<Hint> = if enter_copies && can_copy {
+            vec![hint("⏎", "Copy"), hint("esc", "Close")]
         } else {
             vec![hint("esc", "Close")]
         };

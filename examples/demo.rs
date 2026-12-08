@@ -529,8 +529,8 @@ fn main() {
                     }
                     .into(),
                 );
-                let editable = scene.action == "draft";
-                popup.set_editable(editable);
+                let enter_copies = scene.action == "draft";
+                popup.set_enter_copies(enter_copies);
                 popup.set_input_label(
                     if scene.action == "explain" {
                         "Ask a follow-up question…"
@@ -572,9 +572,9 @@ fn main() {
             if generating {
                 popup.invoke_scroll_to_end();
             }
-            let editable = popup.get_editable();
-            popup.set_hints(if editable && !generating {
-                hints(&[("⏎", "Copy"), ("⇧⏎", "New line"), ("esc", "Close")])
+            let enter_copies = popup.get_enter_copies();
+            popup.set_hints(if enter_copies && !generating {
+                hints(&[("⏎", "Copy"), ("esc", "Close")])
             } else {
                 hints(&[("esc", "Close")])
             });

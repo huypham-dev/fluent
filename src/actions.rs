@@ -10,7 +10,8 @@ pub enum ActionId {
 
 pub struct ActionInfo {
     pub title: &'static str,
-    pub editable: bool,
+    /// Enter on an empty input copies the result and closes the popup.
+    pub enter_copies: bool,
     pub input_label: &'static str,
     /// One-click rewrite instructions shown as chips above the input.
     pub quick: &'static [&'static str],
@@ -24,19 +25,19 @@ impl ActionId {
         match self {
             ActionId::Draft => ActionInfo {
                 title: "Draft reply",
-                editable: true,
+                enter_copies: true,
                 input_label: "Or say how to rewrite it…",
                 quick: &["Shorter", "Friendlier", "More formal", "Decline politely"],
             },
             ActionId::Explain => ActionInfo {
                 title: "Explain",
-                editable: false,
+                enter_copies: false,
                 input_label: "Ask a follow-up question…",
                 quick: &["Simpler", "Give an example", "Shorter"],
             },
             ActionId::Translate => ActionInfo {
                 title: "Translate",
-                editable: false,
+                enter_copies: false,
                 input_label: "Or say how to rewrite it…",
                 quick: &["More casual", "More formal", "Shorter", "Friendlier"],
             },
@@ -100,10 +101,10 @@ mod tests {
     use crate::settings::Custom;
 
     #[test]
-    fn only_draft_is_editable() {
-        assert!(ActionId::Draft.info().editable);
-        assert!(!ActionId::Explain.info().editable);
-        assert!(!ActionId::Translate.info().editable);
+    fn only_draft_copies_with_enter() {
+        assert!(ActionId::Draft.info().enter_copies);
+        assert!(!ActionId::Explain.info().enter_copies);
+        assert!(!ActionId::Translate.info().enter_copies);
     }
 
     #[test]

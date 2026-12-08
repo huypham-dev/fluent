@@ -94,13 +94,13 @@ fn hints(items: &[(&str, &str)]) -> ModelRc<Hint> {
 const REPLY: &str =
     "Chắc chắn rồi, chiều nay mình sẽ xem PR của bạn. Nếu thấy chỗ nào cần sửa mình sẽ để lại comment nhé.";
 
-fn session(popup: &Popup, action: &str, heading: &str, editable: bool, label: &str) {
+fn session(popup: &Popup, action: &str, heading: &str, enter_copies: bool, label: &str) {
     popup.set_kind("session".into());
     popup.set_side("below".into());
     popup.set_arrow_x(200.0);
     popup.set_action(action.into());
     popup.set_heading(heading.into());
-    popup.set_editable(editable);
+    popup.set_enter_copies(enter_copies);
     popup.set_input_label(label.into());
     popup.set_failed(false);
     popup.set_copied(false);
@@ -174,12 +174,22 @@ fn main() {
     }
     popup.set_generating(false);
     popup.set_result(REPLY.into());
-    popup.set_hints(hints(&[("⏎", "Copy"), ("⇧⏎", "New line"), ("esc", "Close")]));
+    popup.set_hints(hints(&[("⏎", "Copy"), ("esc", "Close")]));
     save_png(&render(&popup_window, size, 2.0), &out.join("2-draft-ready.png"));
     frames.push((render(&popup_window, size, 1.5), 150));
     popup.set_copied(true);
     save_png(&render(&popup_window, size, 2.0), &out.join("3-draft-copied.png"));
     frames.push((render(&popup_window, size, 1.5), 150));
+
+    // A draft after one follow-up: the earlier draft, the instruction, then the latest one.
+    popup.set_copied(false);
+    popup.set_earlier(ModelRc::new(VecModel::from(vec![
+        ChatMessage { question: false, text: REPLY.into() },
+        ChatMessage { question: true, text: "Shorter".into() },
+    ])));
+    popup.set_result("Ok, chiều nay mình xem PR nhé.".into());
+    save_png(&render(&popup_window, size, 2.0), &out.join("3-draft-conversation.png"));
+    popup.set_earlier(ModelRc::default());
 
     // Explain is read-only, with a follow-up question in the input.
     session(&popup, "explain", "Explain", false, "Ask a follow-up question…");

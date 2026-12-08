@@ -8,7 +8,7 @@ anything.
 
 | Action | Result |
 |---|---|
-| Draft reply | A reply in the language of the selected text. You can edit it. |
+| Draft reply | A reply in the language of the selected text. Ask for changes in a conversation that keeps the earlier drafts. |
 | Explain | An explanation in your primary language. It is read-only, and you can ask follow-up questions. |
 | Translate | Primary language to secondary language; any other language to primary. It is read-only, and you can ask for a rewrite. |
 
@@ -151,8 +151,7 @@ you, describe your role and how you write in the Draft prompt.
 
 | Key | In the result | In the input field |
 |---|---|---|
-| Enter | Copy and close (Draft reply) | Send the rewrite instruction or question |
-| Shift+Enter | New line | |
+| Enter | Copy and close (Draft reply) | Send the instruction or question; when empty, copy and close (Draft reply) |
 | Esc | Close | Close |
 
 ## Tests

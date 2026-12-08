@@ -401,7 +401,8 @@ export component Popup inherits Window {
     in property <string> version;
     in property <string> action: "draft";
     in property <bool> generating;
-    in property <bool> editable;
+    // Draft reply: Enter on an empty input copies the draft.
+    in property <bool> enter-copies;
     in property <bool> failed;
     in-out property <string> result;
     in property <string> input-label;
@@ -425,7 +426,6 @@ export component Popup inherits Window {
 
     callback dismiss();
     callback copy();
-    callback edited(string);
     // Returns whether the text was sent, which clears the input.
     callback submit(string) -> bool;
     callback retry();
@@ -435,11 +435,7 @@ export component Popup inherits Window {
 
     // Moves focus once a generation finishes; the controller calls it.
     public function focus-after-ready() {
-        if (root.editable) {
-            result-edit.focus();
-        } else {
-            input.focus();
-        }
+        input.focus();
     }
 
     // Follows the text as it streams in.
@@ -644,40 +640,21 @@ export component Popup inherits Window {
             FocusScope {
                 vertical-stretch: 1;
                 capture-key-pressed(event) => {
-                    if (event.text == Key.Return && !event.modifiers.shift && root.editable && !root.generating) {
+                    if (event.text == Key.Return && !event.modifiers.shift && root.enter-copies && !root.generating) {
                         root.copy();
                         return accept;
                     }
                     reject
                 }
-                // A plain field rather than TextEdit, whose Cupertino look reads as disabled.
-                // A read-only result drops the field look and reads as plain text.
+                // Results read as plain text, like the messages of a chat.
                 result-box := Rectangle {
-                    property <bool> focused: result-edit.has-focus && !result-edit.read-only;
-                    property <length> inset: root.editable ? 12px : 2px;
-                    border-radius: 10px;
-                    border-width: root.editable ? 1px : 0;
-                    border-color: focused ? root.tint : Theme.line;
-                    background: root.editable ? Theme.field : transparent;
-                    animate border-color { duration: 120ms; }
-                    // The soft focus ring outside the border.
-                    Rectangle {
-                        x: -2px;
-                        y: -2px;
-                        width: parent.width + 4px;
-                        height: parent.height + 4px;
-                        border-radius: 12px;
-                        border-width: 2px;
-                        border-color: parent.focused ? root.tint-soft : transparent;
-                        animate border-color { duration: 120ms; }
-                    }
                     Rectangle {
                     clip: true;
                     result-scroll := ScrollView {
-                        x: result-box.inset;
-                        y: root.editable ? 10px : 2px;
-                        width: parent.width - 2 * result-box.inset;
-                        height: parent.height - (root.editable ? 20px : 4px);
+                        x: 2px;
+                        y: 2px;
+                        width: parent.width - 4px;
+                        height: parent.height - 4px;
                         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                         // Dragging selects text; the wheel and the scrollbar scroll.
                         mouse-drag-pan-enabled: false;
@@ -746,8 +723,8 @@ export component Popup inherits Window {
                             }
 
                             latest := Rectangle {
-                                // On its own it also fills the box, so a click anywhere edits it.
-                                height: max(root.earlier.length == 0 ? result-scroll.visible-height : 0px, result-edit.preferred-height);
+                                // An explicit height, so wrapped lines count toward the scroll.
+                                height: result-edit.preferred-height;
                                 result-edit := TextInput {
                                     x: 0;
                                     y: 0;
@@ -755,18 +732,15 @@ export component Popup inherits Window {
                                     height: parent.height;
                                     single-line: false;
                                     wrap: word-wrap;
-                                    text <=> root.result;
-                                    read-only: root.generating || !root.editable;
-                                    font-size: root.editable ? 14px : 15px;
+                                    text: root.result;
+                                    read-only: true;
+                                    font-size: 15px;
                                     // Close to the old page's 1.5 line height.
                                     line-height-factor: 1.15;
                                     color: Theme.text;
                                     selection-background-color: root.tint-soft;
                                     selection-foreground-color: Theme.text;
-                                    edited => {
-                                        root.edited(self.text);
-                                    }
-                                    // Keeps the caret in view while typing or moving it.
+                                    // Keeps the caret in view while moving it.
                                     cursor-position-changed(cpos) => {
                                         if (latest.y + cpos.y + result-scroll.content-y < 0) {
                                             result-scroll.content-y = -(latest.y + cpos.y);
@@ -902,7 +876,9 @@ export component Popup inherits Window {
                             selection-background-color: root.tint-soft;
                             selection-foreground-color: Theme.text;
                             accepted => {
-                                if (root.submit(self.text)) {
+                                if (self.text == "" && root.enter-copies && !root.generating) {
+                                    root.copy();
+                                } else if (root.submit(self.text)) {
                                     self.text = "";
                                 }
                             }

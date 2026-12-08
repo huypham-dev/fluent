@@ -277,15 +277,6 @@ fn the_latest_answer_gets_its_full_height() {
 }
 
 #[test]
-fn a_result_on_its_own_fills_the_box() {
-    init();
-    let popup = popup("session");
-    let height = |id: &str| ElementHandle::find_by_element_id(&popup, id).next().expect(id).size().height;
-    // The scroll view keeps a 2px frame above and below its content.
-    assert_eq!(height("Popup::result-edit"), height("Popup::result-scroll") - 4.0);
-}
-
-#[test]
 fn the_latest_answer_can_be_scrolled_to_its_end() {
     init();
     let popup = conversation(12);
@@ -389,4 +380,38 @@ fn switching_tabs_keeps_unsaved_choices() {
     click(window.window(), &button(&window, "Explain"));
     assert_eq!(window.get_explain_model_index(), 2);
     assert_eq!(text_areas(&window)[0], typed.as_str());
+}
+
+/// Presses Enter right after a result is ready, and reports what it did.
+fn enter_after_ready(enter_copies: bool, typed: &str) -> (u32, Vec<String>) {
+    let popup = popup("session");
+    popup.set_enter_copies(enter_copies);
+    let copies = std::rc::Rc::new(std::cell::Cell::new(0));
+    let sent = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let (count, log) = (copies.clone(), sent.clone());
+    popup.on_copy(move || count.set(count.get() + 1));
+    popup.on_submit(move |text| {
+        let send = !text.is_empty();
+        if send {
+            log.borrow_mut().push(text.to_string());
+        }
+        send
+    });
+    popup.invoke_focus_after_ready();
+    settle();
+    for key in typed.chars().map(slint::SharedString::from).chain([slint::platform::Key::Return.into()]) {
+        popup.window().dispatch_event(WindowEvent::KeyPressed { text: key });
+        settle();
+    }
+    assert_eq!(popup.get_result(), "Some text", "typing never changes a result");
+    let sent = sent.borrow().clone();
+    (copies.get(), sent)
+}
+
+#[test]
+fn enter_on_an_empty_input_copies_a_draft() {
+    init();
+    assert_eq!(enter_after_ready(true, ""), (1, vec![]));
+    assert_eq!(enter_after_ready(true, "hi"), (0, vec!["hi".to_string()]));
+    assert_eq!(enter_after_ready(false, ""), (0, vec![]));
 }
