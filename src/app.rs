@@ -620,7 +620,7 @@ impl App {
             previous.cancel();
         }
         let Some(action) = self.session.borrow().as_ref().map(ActionSession::action) else { return };
-        let model = action.model(self.settings.borrow().model);
+        let model = action.model(&self.settings.borrow());
         let options = CliOptions {
             executable: self.settings.borrow().cli_path.clone(),
             prefix_args: Vec::new(),
@@ -834,7 +834,10 @@ impl App {
     fn fill_settings_form(&self, settings: &Settings) {
         let window = &self.settings_window;
         window.set_hotkey_index(HOTKEYS.iter().position(|h| *h == settings.hotkey).unwrap_or(0) as i32);
-        window.set_model_index(Model::ALL.iter().position(|m| *m == settings.model).unwrap_or(0) as i32);
+        let index = |model: Model| Model::ALL.iter().position(|m| *m == model).unwrap_or(0) as i32;
+        window.set_draft_model_index(index(settings.draft_model));
+        window.set_explain_model_index(index(settings.explain_model));
+        window.set_translate_model_index(index(settings.translate_model));
         window.set_auto_bar(settings.auto_bar);
         window.set_primary_language(settings.primary_language.as_str().into());
         window.set_secondary_language(settings.secondary_language.as_str().into());
@@ -844,8 +847,11 @@ impl App {
     fn read_settings_form(&self) -> Settings {
         let window = &self.settings_window;
         Settings {
+        let model = |index: i32| *Model::ALL.get(index as usize).unwrap_or(&Model::Sonnet);
             hotkey: HOTKEYS.get(window.get_hotkey_index() as usize).unwrap_or(&HOTKEYS[0]).to_string(),
-            model: *Model::ALL.get(window.get_model_index() as usize).unwrap_or(&Model::Sonnet),
+            draft_model: model(window.get_draft_model_index()),
+            explain_model: model(window.get_explain_model_index()),
+            translate_model: model(window.get_translate_model_index()),
             cli_path: window.get_cli_path().trim().to_string(),
             primary_language: window.get_primary_language().trim().to_string(),
             secondary_language: window.get_secondary_language().trim().to_string(),

@@ -1020,7 +1020,9 @@ export component SettingsWindow inherits Window {
     in property <bool> hook-running: true;
 
     in-out property <int> hotkey-index;
-    in-out property <int> model-index;
+    in-out property <int> draft-model-index;
+    in-out property <int> explain-model-index;
+    in-out property <int> translate-model-index;
     in-out property <bool> auto-bar;
     in-out property <string> primary-language;
     in-out property <string> secondary-language;
@@ -1125,12 +1127,38 @@ export component SettingsWindow inherits Window {
                 Section {
                     heading: "AI";
                     Row {
-                        label: "Model";
-                        help: "For Draft reply and Translate. Explain always uses Haiku.";
+                        label: "Draft reply model";
+                        help: "Writes and rewrites your replies.";
                         ComboBox {
                             height: 30px;
                             model: root.model-labels;
-                            current-index <=> root.model-index;
+                            current-index <=> root.draft-model-index;
+                            selected => {
+                                root.changed();
+                            }
+                        }
+                    }
+                    Divider { }
+                    Row {
+                        label: "Explain model";
+                        help: "Also answers your follow-up questions.";
+                        ComboBox {
+                            height: 30px;
+                            model: root.model-labels;
+                            current-index <=> root.explain-model-index;
+                            selected => {
+                                root.changed();
+                            }
+                        }
+                    }
+                    Divider { }
+                    Row {
+                        label: "Translate model";
+                        help: "Haiku may pick the wrong target language.";
+                        ComboBox {
+                            height: 30px;
+                            model: root.model-labels;
+                            current-index <=> root.translate-model-index;
                             selected => {
                                 root.changed();
                             }
