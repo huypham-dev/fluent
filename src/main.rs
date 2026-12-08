@@ -8,6 +8,7 @@ mod cli;
 mod focus;
 mod geometry;
 mod held_keys;
+mod ime;
 mod platform;
 mod prompt;
 mod selection_detector;

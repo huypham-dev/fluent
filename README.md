@@ -193,5 +193,7 @@ Run these on each OS, in Slack, Chrome, Mail or Outlook, VS Code, and Word:
       with its arrow pointing at the selection.
 - [ ] A click outside the popup closes it.
 - [ ] Enter and Esc while composing Vietnamese text do not copy or close.
+- [ ] With a Vietnamese input method, one press of the space bar ends a word and types
+      one space, in the popup and in Settings.
 - [ ] The bar is placed correctly on a second display and at different scale factors.
 - [ ] Selecting text in a terminal does not interrupt a running command.

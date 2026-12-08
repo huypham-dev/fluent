@@ -6,6 +6,7 @@ use crate::capture::{Capture, CaptureOptions, capture_selection, new_marker};
 use crate::cli::{CliErrorKind, CliEvent, CliOptions, CliRun, run_cli};
 use crate::geometry::{Point, PopupSide, bar_placement, bar_strip, popup_centered, popup_placement, selection_anchor};
 use crate::held_keys::HeldKeys;
+use crate::ime::LostSpace;
 use crate::platform::{self, HookEvent};
 use crate::selection_detector::{MouseInfo, SelectionDetector};
 use crate::session::{ActionSession, Phase, Run, SessionConfig};
@@ -14,7 +15,9 @@ use crate::store::{StyleStore, log_event};
 use crate::{Bar, ChatMessage, Hint, Popup, SettingsWindow};
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
-use slint::winit_030::WinitWindowAccessor;
+use slint::winit_030::winit::event::{ElementState, Ime, WindowEvent as WinitEvent};
+use slint::winit_030::winit::keyboard::{KeyCode, PhysicalKey};
+use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::path::PathBuf;
@@ -192,6 +195,10 @@ impl App {
     /// Runs once the event loop is running, which the tray and hotkey need on macOS.
     pub fn start(self: &Rc<Self>) {
         platform::hide_dock_icon();
+        if cfg!(target_os = "macos") {
+            restore_lost_spaces(self.popup.window());
+            restore_lost_spaces(self.settings_window.window());
+        }
         self.install_style_template_once();
         self.create_tray();
         self.wait_for_permission_then_start_hook();
@@ -937,6 +944,25 @@ fn kind_name(text: bool) -> &'static str {
 /// Collapses line breaks and runs of spaces, for a one-line preview.
 fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Types the space that winit loses when it ends a composition. See [`crate::ime`].
+fn restore_lost_spaces(window: &slint::Window) {
+    let mut lost = LostSpace::default();
+    window.on_winit_window_event(move |window, event| {
+        match event {
+            WinitEvent::Ime(Ime::Commit(text)) => lost.committed(text),
+            WinitEvent::KeyboardInput { event, .. } => {
+                let space = event.physical_key == PhysicalKey::Code(KeyCode::Space);
+                if lost.key(space, event.state == ElementState::Pressed) {
+                    window.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: " ".into() });
+                    window.dispatch_event(slint::platform::WindowEvent::KeyReleased { text: " ".into() });
+                }
+            }
+            _ => {}
+        }
+        EventResult::Propagate
+    });
 }
 
 fn return_focus_to(source: Option<&str>) -> bool {
