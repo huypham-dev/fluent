@@ -1,9 +1,9 @@
 //! Drives the Slint windows headlessly with Slint's testing backend and mock time.
 
-use crate::{Bar, Popup};
+use crate::{Bar, ChatMessage, Popup};
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementRoot, mock_elapsed_time};
 use slint::platform::WindowEvent;
-use slint::{ComponentHandle, LogicalPosition};
+use slint::{ComponentHandle, LogicalPosition, ModelRc, VecModel};
 use std::time::Duration;
 
 const ICON_LABELS: [&str; 3] = ["Draft", "Explain", "Translate"];
@@ -223,4 +223,91 @@ fn labelled_button_has_no_tooltip() {
     move_pointer(popup.window(), center(&copy));
     mock_elapsed_time(Duration::from_millis(1000));
     assert_eq!(tooltip(&popup), None);
+}
+
+fn conversation(sentences: usize) -> Popup {
+    let popup = popup("session");
+    popup.set_action("explain".into());
+    let long = "A long answer that has to wrap over several lines. ".repeat(sentences);
+    let messages = vec![
+        ChatMessage { question: false, text: long.as_str().into() },
+        ChatMessage { question: true, text: "Why?".into() },
+    ];
+    popup.set_earlier(ModelRc::new(VecModel::from(messages)));
+    popup.set_result(long.as_str().into());
+    settle();
+    popup
+}
+
+#[test]
+fn explain_shows_earlier_questions_and_answers() {
+    init();
+    // Short enough to fit, since elements scrolled out of view are not found.
+    let popup = conversation(2);
+    let values = |id: &str| -> Vec<String> {
+        ElementHandle::find_by_element_id(&popup, id)
+            .map(|e| e.accessible_value().unwrap_or_default().to_string())
+            .collect()
+    };
+    assert_eq!(values("Popup::question-text"), ["Why?"]);
+    assert_eq!(values("Popup::answer-text").len(), 1);
+}
+
+#[test]
+fn a_long_conversation_scrolls() {
+    init();
+    let popup = conversation(30);
+    popup.invoke_scroll_to_end();
+    settle();
+    assert!(popup.invoke_at_end());
+    let position = LogicalPosition::new(268.0, 160.0);
+    popup.window().dispatch_event(WindowEvent::PointerScrolled { position, delta_x: 0.0, delta_y: 120.0 });
+    mock_elapsed_time(Duration::from_millis(500));
+    // Scrolled up, so streaming text must not pull the view back down.
+    assert!(!popup.invoke_at_end());
+}
+
+#[test]
+fn the_latest_answer_gets_its_full_height() {
+    init();
+    let popup = conversation(2);
+    // Both answers hold the same text, so they wrap to the same height.
+    let height = |id: &str| ElementHandle::find_by_element_id(&popup, id).next().expect(id).size().height;
+    assert_eq!(height("Popup::result-edit"), height("Popup::answer-text"));
+}
+
+#[test]
+fn a_result_on_its_own_fills_the_box() {
+    init();
+    let popup = popup("session");
+    let height = |id: &str| ElementHandle::find_by_element_id(&popup, id).next().expect(id).size().height;
+    // The scroll view keeps a 2px frame above and below its content.
+    assert_eq!(height("Popup::result-edit"), height("Popup::result-scroll") - 4.0);
+}
+
+#[test]
+fn the_latest_answer_can_be_scrolled_to_its_end() {
+    init();
+    let popup = conversation(12);
+    popup.invoke_scroll_to_end();
+    settle();
+    let find = |id: &str| ElementHandle::find_by_element_id(&popup, id).next().expect(id);
+    let bottom = |e: ElementHandle| e.absolute_position().y + e.size().height;
+    assert!(bottom(find("Popup::result-edit")) <= bottom(find("Popup::result-scroll")));
+}
+
+#[test]
+fn wrapped_messages_never_overlap() {
+    init();
+    let popup = popup("session");
+    let long = "A long message that has to wrap over several lines. ".repeat(3);
+    let message = |question: bool| ChatMessage { question, text: long.as_str().into() };
+    let messages = vec![message(false), message(true)];
+    popup.set_earlier(ModelRc::new(VecModel::from(messages)));
+    popup.set_result(long.as_str().into());
+    settle();
+    let find = |id: &str| ElementHandle::find_by_element_id(&popup, id).next().expect(id);
+    let bottom = |e: ElementHandle| e.absolute_position().y + e.size().height;
+    assert!(bottom(find("Popup::answer-text")) <= find("Popup::question-text").absolute_position().y);
+    assert!(bottom(find("Popup::question-text")) <= find("Popup::result-edit").absolute_position().y);
 }

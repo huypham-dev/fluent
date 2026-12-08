@@ -22,6 +22,13 @@ pub struct GenerateRequest {
     pub prompt: String,
 }
 
+/// A question or answer shown above the latest answer.
+#[derive(Debug, PartialEq)]
+pub struct EarlierMessage {
+    pub question: bool,
+    pub text: String,
+}
+
 /// A generation the caller must start. Its events carry `id` back to the session.
 #[derive(Debug)]
 pub struct Run {
@@ -70,6 +77,22 @@ impl ActionSession {
 
     pub fn action(&self) -> ActionId {
         self.config.action
+    }
+
+    /// The conversation before the latest answer, oldest first. Empty except for Explain.
+    pub fn earlier_messages(&self) -> Vec<EarlierMessage> {
+        // A failed question has the previous answer back as the latest one, so leave it out.
+        let pending = self.pending_turn.as_ref().filter(|_| self.state.phase != Phase::Failed);
+        self.history
+            .iter()
+            .chain(pending)
+            .flat_map(|turn| {
+                [
+                    EarlierMessage { question: false, text: turn.answer.clone() },
+                    EarlierMessage { question: true, text: turn.instruction.clone() },
+                ]
+            })
+            .collect()
     }
 
     pub fn start(&mut self) -> Run {
@@ -186,6 +209,56 @@ mod tests {
             session.on_text(run.id, piece);
         }
         session.on_done(run.id, result);
+    }
+
+    fn shown(session: &ActionSession) -> Vec<(bool, String)> {
+        session.earlier_messages().into_iter().map(|m| (m.question, m.text)).collect()
+    }
+
+    fn explain_with_first_answer() -> ActionSession {
+        let mut s = session_for(ActionId::Explain, Rc::default());
+        let run = s.start();
+        finish(&mut s, &run, &["First"], Ok(()));
+        s
+    }
+
+    #[test]
+    fn explain_keeps_the_whole_conversation_on_screen() {
+        let mut s = explain_with_first_answer();
+        assert_eq!(shown(&s), []);
+        let run = s.submit_input("Why?").unwrap();
+        // The question shows at once, before its answer starts.
+        assert_eq!(shown(&s), [(false, "First".into()), (true, "Why?".into())]);
+        assert_eq!(s.state.result, "");
+        finish(&mut s, &run, &["Second"], Ok(()));
+        assert_eq!(shown(&s), [(false, "First".into()), (true, "Why?".into())]);
+        assert_eq!(s.state.result, "Second");
+        s.submit_input("And then?").unwrap();
+        assert_eq!(
+            shown(&s),
+            [(false, "First".into()), (true, "Why?".into()), (false, "Second".into()), (true, "And then?".into())]
+        );
+    }
+
+    #[test]
+    fn explain_does_not_repeat_the_answer_when_a_question_fails() {
+        let mut s = explain_with_first_answer();
+        let run = s.submit_input("Why?").unwrap();
+        finish(&mut s, &run, &[], Err(error(CliErrorKind::Failed, "boom")));
+        // The previous answer is restored as the latest one, so it is not listed twice.
+        assert_eq!(shown(&s), []);
+        assert_eq!(s.state.result, "First");
+        s.retry();
+        assert_eq!(shown(&s), [(false, "First".into()), (true, "Why?".into())]);
+    }
+
+    #[test]
+    fn draft_shows_only_the_latest_result() {
+        let mut s = session();
+        let run = s.start();
+        finish(&mut s, &run, &["First"], Ok(()));
+        s.submit_input("Shorter").unwrap();
+        assert_eq!(shown(&s), []);
     }
 
     #[test]

@@ -191,6 +191,21 @@ fn main() {
     save_png(&render(&popup_window, size, 2.0), &out.join("4-explain.png"));
     frames.push((render(&popup_window, size, 1.5), 150));
 
+    // The same conversation after two follow-ups, scrolled to the latest answer.
+    let message = |question: bool, text: &str| ChatMessage { question, text: text.into() };
+    popup.set_earlier(ModelRc::new(VecModel::from(vec![
+        message(false, "Câu này nói rằng lần deploy bị lỗi vì hai tác vụ chạy cùng lúc và tranh nhau trong bước migration (cập nhật cấu trúc cơ sở dữ liệu)."),
+        message(true, "Race condition là gì?"),
+        message(false, "Là lỗi xảy ra khi kết quả phụ thuộc vào việc tác vụ nào chạy xong trước. Mỗi lần chạy thứ tự có thể khác nhau, nên lỗi lúc có lúc không."),
+        message(true, "Cho mình một ví dụ cụ thể trong trường hợp deploy này, và cách phòng tránh nó."),
+    ])));
+    popup.set_result("Ví dụ: hai máy chủ khởi động cùng lúc và cùng chạy migration thêm cột `email`. Máy thứ hai thấy cột đã tồn tại nên báo lỗi.\n\nCách tránh: chỉ cho một tiến trình chạy migration, hoặc khoá cơ sở dữ liệu trong lúc chạy.".into());
+    // Draws once so the new content has a height to scroll to.
+    render(&popup_window, size, 2.0);
+    popup.invoke_scroll_to_end();
+    save_png(&render(&popup_window, size, 2.0), &out.join("4-explain-conversation.png"));
+    popup.set_earlier(ModelRc::default());
+
     // A failed run that needs the settings.
     session(&popup, "translate", "Translate", false, "Or say how to rewrite it…");
     popup.set_side("".into());

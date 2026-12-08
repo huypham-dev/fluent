@@ -11,11 +11,11 @@ use crate::selection_detector::{MouseInfo, SelectionDetector};
 use crate::session::{ActionSession, Phase, Run, SessionConfig};
 use crate::settings::{self, HOTKEYS, Model, Settings};
 use crate::store::{StyleStore, log_event};
-use crate::{Bar, Hint, Popup, SettingsWindow};
+use crate::{Bar, ChatMessage, Hint, Popup, SettingsWindow};
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use slint::winit_030::WinitWindowAccessor;
-use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Model as _, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -660,8 +660,19 @@ impl App {
         let popup = &self.popup;
         // Edits live in the text area, so only generation updates may replace its content.
         if generating || self.last_phase.get() != Some(state.phase) {
+            let earlier: Vec<ChatMessage> = session
+                .earlier_messages()
+                .into_iter()
+                .map(|m| ChatMessage { question: m.question, text: m.text.into() })
+                .collect();
+            // Follow the streaming text, unless the user scrolled up to read. A new run or
+            // question always jumps to it. Ask before the new text changes the height.
+            let follow = self.last_phase.get() != Some(Phase::Generating)
+                || earlier.len() != popup.get_earlier().row_count()
+                || popup.invoke_at_end();
+            popup.set_earlier(ModelRc::new(VecModel::from(earlier)));
             popup.set_result(state.result.as_str().into());
-            if generating {
+            if generating && follow {
                 popup.invoke_scroll_to_end();
             }
         }
