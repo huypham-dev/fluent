@@ -258,12 +258,13 @@ export component Bar inherits Window {
     // The tooltip room is above the strip when true, below it when false; the controller
     // puts it on the side away from the selection.
     in property <bool> tip-above: true;
+    in property <string> primary-language: "your language";
     callback run(string);
     title: "Fluent";
     no-frame: true;
     always-on-top: true;
-    // The 40px strip plus 28px of transparent room for a tooltip (see geometry::BAR_WINDOW).
-    width: 132px;
+    // The 132x40 strip, centered in transparent room for a tooltip (see geometry::BAR_WINDOW).
+    width: 220px;
     height: 68px;
     background: transparent;
 
@@ -281,6 +282,11 @@ export component Bar inherits Window {
         return action == "explain" ? "Explain" : action == "translate" ? "Translate" : "Draft";
     }
 
+    pure function tip(action: string, language: string) -> string {
+        return action == "explain" ? "Explain this in " + language
+            : action == "translate" ? "Translate the selected text" : "Draft a reply to this text";
+    }
+
     changed shown => {
         root.hovered = "";
         root.tip-shown = false;
@@ -288,7 +294,9 @@ export component Bar inherits Window {
     }
 
     Rectangle {
+        x: (root.width - self.width) / 2;
         y: root.tip-above ? root.height - 40px : 0;
+        width: 132px;
         height: 40px;
         border-radius: 10px;
         background: #1f1f23f2;
@@ -357,7 +365,7 @@ export component Bar inherits Window {
     }
 
     Tooltip {
-        text: root.label(root.hovered);
+        text: root.tip(root.hovered, root.primary-language);
         shown: root.tip-shown && root.hovered != "" && root.shown;
         dark: true;
         above: root.tip-above;
@@ -379,6 +387,7 @@ export component Popup inherits Window {
     in property <length> arrow-x: 268px;
 
     in property <string> heading;
+    in property <string> version;
     in property <string> action: "draft";
     in property <bool> generating;
     in property <bool> editable;
@@ -387,7 +396,6 @@ export component Popup inherits Window {
     in property <string> input-label;
     in property <string> error-text;
     in property <bool> error-needs-settings;
-    in property <string> version;
     in property <bool> copied;
     in property <[Hint]> hints;
     // The selected text on one line, shown faintly above the result.
@@ -538,6 +546,12 @@ export component Popup inherits Window {
                     font-weight: 500;
                     color: Theme.text;
                 }
+                if root.version != "": Text {
+                    text: root.version;
+                    vertical-alignment: center;
+                    font-size: 11px;
+                    color: Theme.muted;
+                }
                 Rectangle {
                     horizontal-stretch: 1;
                     TouchArea {
@@ -546,12 +560,6 @@ export component Popup inherits Window {
                                 root.start-drag();
                             }
                         }
-                if root.version != "": Text {
-                    text: root.version;
-                    vertical-alignment: center;
-                    font-size: 11px;
-                    color: Theme.muted;
-                }
                     }
                 }
                 // The status sits right next to the close button, at the right edge.
@@ -578,7 +586,7 @@ export component Popup inherits Window {
                     }
                     session-close := PlainButton {
                         icon: "close";
-                        tooltip: "Close";
+                        tooltip: "Close this popup (Esc)";
                         width: 24px;
                         height: 24px;
                         border-width: 0;
@@ -874,7 +882,7 @@ export component Popup inherits Window {
                 width: 24px;
                 height: 24px;
                 icon: "close";
-                tooltip: "Close";
+                tooltip: "Close this popup (Esc)";
                 border-width: 0;
                 fg: Theme.muted;
                 clicked => {
@@ -934,7 +942,7 @@ export component Popup inherits Window {
 
         // Drawn last, so the card's content never covers it.
         Tooltip {
-            text: "Close";
+            text: "Close this popup (Esc)";
             shown: root.close-tip && root.shown;
             target-x: root.close-x - stage.absolute-position.x;
             target-y: root.close-y - stage.absolute-position.y;

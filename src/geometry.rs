@@ -30,7 +30,8 @@ impl Rect {
 pub const BAR_SIZE: Size = Size { width: 132.0, height: 40.0 };
 /// Transparent room in the bar window where an action's tooltip shows.
 pub const BAR_TOOLTIP_ROOM: f64 = 28.0;
-pub const BAR_WINDOW: Size = Size { width: BAR_SIZE.width, height: BAR_SIZE.height + BAR_TOOLTIP_ROOM };
+/// Wider than the strip, so a tooltip sentence fits.
+pub const BAR_WINDOW: Size = Size { width: 220.0, height: BAR_SIZE.height + BAR_TOOLTIP_ROOM };
 const POINTER_GAP: f64 = 12.0;
 
 /// The visible card, and the transparent room around it for the arrow and the shadow.
@@ -81,7 +82,9 @@ pub fn bar_placement(pointer: Point, work_area: Rect) -> BarPlacement {
 pub fn bar_strip(frame: Rect, tooltip_above: bool) -> Rect {
     let height = frame.height * BAR_SIZE.height / BAR_WINDOW.height;
     let y = if tooltip_above { frame.y + frame.height - height } else { frame.y };
-    Rect { y, height, ..frame }
+    let width = frame.width * BAR_SIZE.width / BAR_WINDOW.width;
+    let x = frame.x + (frame.width - width) / 2.0;
+    Rect { x, y, width, height }
 }
 
 /// Where the selection probably is, from the drag that made it.
@@ -156,7 +159,7 @@ mod tests {
         let placed = bar_placement(p(500.0, 400.0), AREA);
         assert!(placed.tooltip_above);
         // The visible strip keeps the 12px gap to the pointer; the room sits above it.
-        assert_eq!(placed.window, p(434.0, 320.0));
+        assert_eq!(placed.window, p(390.0, 320.0));
         assert_eq!(strip_of(&placed), Rect { x: 434.0, y: 348.0, width: 132.0, height: 40.0 });
     }
 
@@ -165,7 +168,7 @@ mod tests {
         // 70px leaves room for the strip but not for the tooltip above it.
         let placed = bar_placement(p(500.0, 70.0), AREA);
         assert!(!placed.tooltip_above);
-        assert_eq!(placed.window, p(434.0, 82.0));
+        assert_eq!(placed.window, p(390.0, 82.0));
         assert_eq!(strip_of(&placed), Rect { x: 434.0, y: 82.0, width: 132.0, height: 40.0 });
     }
 
@@ -186,20 +189,22 @@ mod tests {
 
     #[test]
     fn the_strip_excludes_the_tooltip_room() {
-        let frame = Rect { x: 100.0, y: 200.0, width: 132.0, height: 68.0 };
+        let frame = Rect { x: 100.0, y: 200.0, width: 220.0, height: 68.0 };
         let above = bar_strip(frame, true);
-        assert_eq!(above, Rect { x: 100.0, y: 228.0, width: 132.0, height: 40.0 });
-        assert!(!above.contains(p(110.0, 210.0)));
+        assert_eq!(above, Rect { x: 144.0, y: 228.0, width: 132.0, height: 40.0 });
+        assert!(!above.contains(p(150.0, 210.0)));
+        // The room beside the strip is not the bar either.
+        assert!(!above.contains(p(110.0, 240.0)));
         let below = bar_strip(frame, false);
-        assert_eq!(below, Rect { x: 100.0, y: 200.0, width: 132.0, height: 40.0 });
-        assert!(!below.contains(p(110.0, 255.0)));
+        assert_eq!(below, Rect { x: 144.0, y: 200.0, width: 132.0, height: 40.0 });
+        assert!(!below.contains(p(150.0, 255.0)));
     }
 
     #[test]
     fn the_strip_scales_with_a_frame_in_pixels() {
         // Windows reports the frame in physical pixels; at 150% the room is 42px.
-        let frame = Rect { x: 0.0, y: 0.0, width: 198.0, height: 102.0 };
-        assert_eq!(bar_strip(frame, true), Rect { x: 0.0, y: 42.0, width: 198.0, height: 60.0 });
+        let frame = Rect { x: 0.0, y: 0.0, width: 330.0, height: 102.0 };
+        assert_eq!(bar_strip(frame, true), Rect { x: 66.0, y: 42.0, width: 198.0, height: 60.0 });
     }
 
     #[test]

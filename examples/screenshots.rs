@@ -134,20 +134,21 @@ fn main() {
     // Icon bar
     let bar = Bar::new().unwrap();
     bar.set_tip_above(false);
+    bar.set_primary_language("Vietnamese".into());
     bar.show().unwrap();
     bar.set_shown(true);
     std::thread::sleep(std::time::Duration::from_millis(300));
     let bar_window = take();
     // The strip alone, without the transparent tooltip room below it.
-    save_png(&render(&bar_window, (132.0, 40.0), 2.0), &out.join("1-bar.png"));
+    save_png(&render(&bar_window, (220.0, 40.0), 2.0), &out.join("1-bar.png"));
 
     // A tooltip on the Translate action, below the strip and then above it.
-    let bar_size = (132.0, 68.0);
-    hover(&bar_window, (107.0, 20.0), bar_size);
+    let bar_size = (220.0, 68.0);
+    hover(&bar_window, (151.0, 20.0), bar_size);
     save_png(&render(&bar_window, bar_size, 2.0), &out.join("1-bar-tooltip-below.png"));
     leave(&bar_window);
     bar.set_tip_above(true);
-    hover(&bar_window, (107.0, 48.0), bar_size);
+    hover(&bar_window, (151.0, 48.0), bar_size);
     save_png(&render(&bar_window, bar_size, 2.0), &out.join("1-bar-tooltip-above.png"));
     leave(&bar_window);
 

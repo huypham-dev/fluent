@@ -436,10 +436,11 @@ fn main() {
     desktop.show().unwrap();
     let desktop_surface = Surface::new(take(), WIDTH, HEIGHT);
     let bar = Bar::new().unwrap();
-    // The strip at the top, so the 132x40 surface shows it and leaves out the tooltip room.
+    // The strip at the top, so the 220x40 surface shows it and leaves out the tooltip room.
     bar.set_tip_above(false);
+    bar.set_primary_language("Vietnamese".into());
     bar.show().unwrap();
-    let bar_surface = Surface::new(take(), 132, 40);
+    let bar_surface = Surface::new(take(), 220, 40);
     let popup = Popup::new().unwrap();
     popup.show().unwrap();
     let popup_surface = Surface::new(take(), 536, 446);
@@ -624,7 +625,7 @@ fn main() {
             let p = (cursor.0 - at.0, cursor.1 - at.1);
             (p.0 >= 0.0 && p.1 >= 0.0 && p.0 < size.0 && p.1 < size.1).then_some(p)
         };
-        bar_surface.hover(if bar_visible { local(bar_at, (132.0, 40.0)) } else { None });
+        bar_surface.hover(if bar_visible { local((bar_at.0 - 44.0, bar_at.1), (220.0, 40.0)) } else { None });
         popup_surface.hover(if popup_visible { local(popup_at, (536.0, 446.0)) } else { None });
 
         slint::platform::update_timers_and_animations();
@@ -633,7 +634,7 @@ fn main() {
         }
         let mut canvas: Vec<u8> = desktop_surface.draw().iter().flat_map(|p| [p.red, p.green, p.blue]).collect();
         if bar_visible || lt < CLICK + 0.15 && lt >= DRAG.1 {
-            blend(&mut canvas, &bar_surface.draw(), 132, 40, (bar_at.0 as i32, bar_at.1 as i32));
+            blend(&mut canvas, &bar_surface.draw(), 220, 40, (bar_at.0 as i32 - 44, bar_at.1 as i32));
         }
         if popup_visible {
             blend(&mut canvas, &popup_surface.draw(), 536, 446, (popup_at.0 as i32, popup_at.1 as i32));

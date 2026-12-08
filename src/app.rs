@@ -418,6 +418,7 @@ impl App {
         let display = platform::display_at(pointer);
         let placed = bar_placement(display.to_logical(pointer), display.logical_work_area());
         self.bar.set_tip_above(placed.tooltip_above);
+        self.bar.set_primary_language(self.settings.borrow().primary_language.as_str().into());
         self.bar.window().set_position(platform::window_position(display.to_screen(placed.window), &display));
         let _ = self.bar.show();
         platform::configure_bar(self.bar.window());
@@ -846,8 +847,8 @@ impl App {
 
     fn read_settings_form(&self) -> Settings {
         let window = &self.settings_window;
-        Settings {
         let model = |index: i32| *Model::ALL.get(index as usize).unwrap_or(&Model::Sonnet);
+        Settings {
             hotkey: HOTKEYS.get(window.get_hotkey_index() as usize).unwrap_or(&HOTKEYS[0]).to_string(),
             draft_model: model(window.get_draft_model_index()),
             explain_model: model(window.get_explain_model_index()),
