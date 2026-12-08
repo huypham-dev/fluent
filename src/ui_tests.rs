@@ -1,6 +1,6 @@
 //! Drives the Slint windows headlessly with Slint's testing backend and mock time.
 
-use crate::{Bar, ChatMessage, Popup};
+use crate::{Bar, ChatMessage, Popup, SettingsWindow};
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementRoot, mock_elapsed_time};
 use slint::platform::WindowEvent;
 use slint::{ComponentHandle, LogicalPosition, ModelRc, VecModel};
@@ -310,4 +310,83 @@ fn wrapped_messages_never_overlap() {
     let bottom = |e: ElementHandle| e.absolute_position().y + e.size().height;
     assert!(bottom(find("Popup::answer-text")) <= find("Popup::question-text").absolute_position().y);
     assert!(bottom(find("Popup::question-text")) <= find("Popup::result-edit").absolute_position().y);
+}
+
+fn settings_window() -> SettingsWindow {
+    let window = SettingsWindow::new().unwrap();
+    window.show().unwrap();
+    settle();
+    window
+}
+
+fn click(window: &slint::Window, element: &ElementHandle) {
+    let (position, button) = (center(element), slint::platform::PointerEventButton::Left);
+    move_pointer(window, position);
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    settle();
+}
+
+fn text_areas(root: &impl ElementRoot) -> Vec<String> {
+    ElementHandle::find_by_element_id(root, "TextArea::input")
+        .map(|e| e.accessible_value().unwrap_or_default().to_string())
+        .collect()
+}
+
+#[test]
+fn each_action_has_a_settings_tab_for_its_prompt_and_buttons() {
+    init();
+    let window = settings_window();
+    window.set_explain_prompt("Be brief.".into());
+    window.set_explain_quick("Why?".into());
+    // General has no prompt.
+    assert_eq!(text_areas(&window), Vec::<String>::new());
+    click(window.window(), &button(&window, "Explain"));
+    assert_eq!(text_areas(&window), ["Be brief.", "Why?"]);
+}
+
+#[test]
+fn reset_asks_for_the_defaults_of_the_open_tab() {
+    init();
+    let window = settings_window();
+    let asked = std::rc::Rc::new(std::cell::Cell::new(-1));
+    let seen = asked.clone();
+    window.on_reset(move |action| seen.set(action));
+    click(window.window(), &button(&window, "Translate"));
+    click(window.window(), &button(&window, "Reset to default"));
+    assert_eq!(asked.get(), 2);
+}
+
+#[test]
+fn long_quick_buttons_stay_inside_the_popup() {
+    init();
+    let popup = popup("session");
+    let long: Vec<slint::SharedString> = vec!["A rather long instruction to send".into(); 4];
+    popup.set_quick(ModelRc::new(VecModel::from(long)));
+    settle();
+    let chips: Vec<_> = ElementHandle::find_by_element_id(&popup, "Popup::chip").collect();
+    assert_eq!(chips.len(), 4);
+    for chip in chips {
+        // The card's right edge, less its padding.
+        assert!(chip.absolute_position().x + chip.size().width <= 504.5);
+    }
+}
+
+#[test]
+fn switching_tabs_keeps_unsaved_choices() {
+    init();
+    let window = settings_window();
+    window.set_model_labels(ModelRc::new(VecModel::from(vec!["One".into(), "Two".into(), "Three".into()])));
+    window.set_explain_model_index(2);
+    click(window.window(), &button(&window, "Explain"));
+    let input = ElementHandle::find_by_element_id(&window, "TextArea::input").next().expect("prompt box");
+    click(window.window(), &input);
+    window.window().dispatch_event(WindowEvent::KeyPressed { text: "x".into() });
+    settle();
+    let typed = window.get_explain_prompt();
+    assert!(typed.contains('x'));
+    click(window.window(), &button(&window, "General"));
+    click(window.window(), &button(&window, "Explain"));
+    assert_eq!(window.get_explain_model_index(), 2);
+    assert_eq!(text_areas(&window)[0], typed.as_str());
 }

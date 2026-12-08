@@ -35,6 +35,25 @@ impl Model {
     }
 }
 
+/// The popup shows the quick buttons in one row.
+pub const MAX_QUICK: usize = 4;
+
+/// What the user changed for one action. Empty means the default.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Custom {
+    pub prompt: String,
+    pub quick: Vec<String>,
+}
+
+/// The JSON keys of each action's `Custom`, in `ActionId` order.
+const CUSTOM_KEYS: [(&str, &str); 3] =
+    [("draftPrompt", "draftQuick"), ("explainPrompt", "explainQuick"), ("translatePrompt", "translateQuick")];
+
+/// One quick button per entry, without blanks and no more than fit.
+pub fn clean_quick<'a>(entries: impl Iterator<Item = &'a str>) -> Vec<String> {
+    entries.map(str::trim).filter(|e| !e.is_empty()).take(MAX_QUICK).map(str::to_string).collect()
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub hotkey: String,
@@ -45,7 +64,8 @@ pub struct Settings {
     pub primary_language: String,
     pub secondary_language: String,
     pub auto_bar: bool,
-    pub style_template_installed: bool,
+    /// Indexed by `ActionId`.
+    pub custom: [Custom; 3],
 }
 
 pub fn default_cli_path(windows: bool, home: &str) -> String {
@@ -67,7 +87,7 @@ pub fn defaults() -> Settings {
         primary_language: "Vietnamese".into(),
         secondary_language: "English".into(),
         auto_bar: true,
-        style_template_installed: false,
+        custom: Default::default(),
     }
 }
 
@@ -95,9 +115,12 @@ pub fn parse_settings(raw: &Value, defaults: &Settings) -> Settings {
         primary_language: non_empty(get("primaryLanguage")).unwrap_or_else(|| defaults.primary_language.clone()),
         secondary_language: non_empty(get("secondaryLanguage")).unwrap_or_else(|| defaults.secondary_language.clone()),
         auto_bar: get("autoBar").and_then(Value::as_bool).unwrap_or(defaults.auto_bar),
-        style_template_installed: get("styleTemplateInstalled")
-            .and_then(Value::as_bool)
-            .unwrap_or(defaults.style_template_installed),
+        custom: CUSTOM_KEYS.map(|(prompt, quick)| Custom {
+            prompt: non_empty(get(prompt)).unwrap_or_default(),
+            quick: get(quick)
+                .and_then(Value::as_array)
+                .map_or_else(Vec::new, |list| clean_quick(list.iter().filter_map(Value::as_str))),
+        }),
     }
 }
 
@@ -113,7 +136,7 @@ pub fn save_settings(path: &Path, settings: &Settings) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    let value = json!({
+    let mut value = json!({
         "hotkey": settings.hotkey,
         "draftModel": settings.draft_model.key(),
         "explainModel": settings.explain_model.key(),
@@ -122,8 +145,11 @@ pub fn save_settings(path: &Path, settings: &Settings) -> std::io::Result<()> {
         "primaryLanguage": settings.primary_language,
         "secondaryLanguage": settings.secondary_language,
         "autoBar": settings.auto_bar,
-        "styleTemplateInstalled": settings.style_template_installed,
     });
+    for ((prompt, quick), custom) in CUSTOM_KEYS.into_iter().zip(&settings.custom) {
+        value[prompt] = json!(custom.prompt);
+        value[quick] = json!(custom.quick);
+    }
     let temporary = path.with_extension("json.tmp");
     fs::write(&temporary, serde_json::to_string_pretty(&value)?)?;
     fs::rename(&temporary, path)
@@ -143,7 +169,7 @@ mod tests {
             primary_language: "Vietnamese".into(),
             secondary_language: "English".into(),
             auto_bar: true,
-            style_template_installed: false,
+            custom: Default::default(),
         }
     }
 
@@ -182,6 +208,29 @@ mod tests {
         assert_eq!(parsed.draft_model.key(), "opus");
         assert_eq!(parsed.explain_model.key(), "opus");
         assert_eq!(parsed.translate_model.key(), "opus");
+    }
+
+    #[test]
+    fn saves_and_loads_custom_prompts_and_quick_buttons() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut saved = defaults();
+        saved.custom[1] = Custom { prompt: "Explain like I am five.".into(), quick: vec!["Shorter".into()] };
+        save_settings(&path, &saved).unwrap();
+        assert_eq!(load_settings(&path, &defaults()), saved);
+        let raw: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(raw["explainPrompt"], "Explain like I am five.");
+        assert_eq!(raw["explainQuick"], json!(["Shorter"]));
+    }
+
+    #[test]
+    fn cleans_hand_edited_quick_buttons() {
+        let parsed = parse_settings(
+            &json!({ "draftQuick": [" One ", "", 5, "Two", "Three", "Four", "Five"], "draftPrompt": "  " }),
+            &defaults(),
+        );
+        assert_eq!(parsed.custom[0].quick, ["One", "Two", "Three", "Four"]);
+        assert_eq!(parsed.custom[0].prompt, "");
     }
 
     #[test]

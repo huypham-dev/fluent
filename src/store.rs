@@ -1,46 +1,8 @@
-//! The user's files in the data folder: the style guide, the legacy migration and the log.
+//! The user's files in the data folder: the legacy migration and the log.
 
 use std::fs;
 use std::io::Write;
-use std::path::{Path, PathBuf};
-
-const STYLE_TEMPLATE: &str = r#"# My reply style
-
-Describe how you write. This file is read for every Draft reply, so edits apply immediately.
-
-## About me
-- Role: (for example, backend engineer)
-
-## Voice
-- Direct and friendly, with no filler.
-- Simple, common words, like everyday chat.
-- Short messages, usually one to three sentences.
-
-## Examples of how I write
-- "Sure, I'll take a look this afternoon."
-- "Good catch, I'll push a fix today."
-"#;
-
-/// The user's editable style guide for drafts.
-pub struct StyleStore {
-    pub path: PathBuf,
-}
-
-impl StyleStore {
-    pub fn install_template(&self) -> std::io::Result<()> {
-        if self.path.exists() {
-            return Ok(());
-        }
-        if let Some(dir) = self.path.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        fs::write(&self.path, STYLE_TEMPLATE)
-    }
-
-    pub fn load(&self) -> Option<String> {
-        fs::read_to_string(&self.path).ok()
-    }
-}
+use std::path::Path;
 
 /// The app was called TextActions, and its data folder was named after it.
 pub const LEGACY_DATA_FOLDER: &str = "TextActions";
@@ -94,30 +56,7 @@ pub fn log_event(log_path: &Path, event: &str, details: &[(&str, String)]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn style_creates_the_template_and_folders() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = StyleStore { path: dir.path().join("nested").join("style.md") };
-        store.install_template().unwrap();
-        assert!(store.load().is_some_and(|s| !s.is_empty()));
-    }
-
-    #[test]
-    fn style_never_overwrites() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = StyleStore { path: dir.path().join("style.md") };
-        store.install_template().unwrap();
-        fs::write(&store.path, "mine").unwrap();
-        store.install_template().unwrap();
-        assert_eq!(store.load().as_deref(), Some("mine"));
-    }
-
-    #[test]
-    fn style_is_none_when_missing() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(StyleStore { path: dir.path().join("style.md") }.load(), None);
-    }
+    use std::path::PathBuf;
 
     fn dirs() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let root = tempfile::tempdir().unwrap();

@@ -268,6 +268,14 @@ fn main() {
     settings.set_status_kind("".into());
     save_png(&render(&settings_window, (500.0, 680.0), 2.0), &out.join("9-settings-dark.png"));
 
+    // A tab with the prompt and quick buttons of one action.
+    settings.global::<Palette>().set_color_scheme(slint::language::ColorScheme::Light);
+    settings.set_hook_running(true);
+    settings.set_tab(2);
+    settings.set_explain_prompt("Explain the selected text in {primary}. Use plain language and be concise. Say what it means and why it matters, and do not repeat the text.".into());
+    settings.set_explain_quick("Simpler\nGive an example\nShorter".into());
+    save_png(&render(&settings_window, (500.0, 680.0), 2.0), &out.join("10-settings-explain.png"));
+
     // The GIF, from the popup frames.
     let first = &frames[0].0;
     let file = std::fs::File::create(out.join("popup.gif")).unwrap();

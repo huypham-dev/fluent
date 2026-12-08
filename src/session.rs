@@ -41,8 +41,8 @@ pub struct SessionConfig {
     pub selected_text: String,
     pub primary_language: String,
     pub secondary_language: String,
-    /// Read for each generation, so edits to the style apply at once.
-    pub load_style: Box<dyn Fn() -> Option<String>>,
+    /// The task part of the system prompt. Empty means the default.
+    pub task: String,
 }
 
 /// The state of one action, from the first generation through any follow-ups.
@@ -162,13 +162,12 @@ impl ActionSession {
         self.received_text = false;
         self.last_prompt = prompt.clone();
         self.state = SessionState { phase: Phase::Generating, result: String::new(), error: None };
-        let style = (self.config.load_style)();
         let languages =
             Languages { primary: &self.config.primary_language, secondary: &self.config.secondary_language };
         Run {
             id: self.run_id,
             request: GenerateRequest {
-                system: system_prompt(self.config.action, &languages, style.as_deref()),
+                system: system_prompt(self.config.action, &languages, &self.config.task),
                 prompt,
             },
         }
@@ -179,25 +178,19 @@ impl ActionSession {
 mod tests {
     use super::*;
     use crate::cli::CliErrorKind;
-    use std::cell::RefCell;
-    use std::rc::Rc;
 
-    fn session_with_style(style: Rc<RefCell<Option<String>>>) -> ActionSession {
-        session_for(ActionId::Draft, style)
-    }
-
-    fn session_for(action: ActionId, style: Rc<RefCell<Option<String>>>) -> ActionSession {
+    fn session_for(action: ActionId) -> ActionSession {
         ActionSession::new(SessionConfig {
             action,
             selected_text: "Review my PR?".into(),
             primary_language: "Vietnamese".into(),
             secondary_language: "English".into(),
-            load_style: Box::new(move || style.borrow().clone()),
+            task: String::new(),
         })
     }
 
     fn session() -> ActionSession {
-        session_with_style(Rc::default())
+        session_for(ActionId::Draft)
     }
 
     fn error(kind: CliErrorKind, message: &str) -> CliError {
@@ -216,7 +209,7 @@ mod tests {
     }
 
     fn explain_with_first_answer() -> ActionSession {
-        let mut s = session_for(ActionId::Explain, Rc::default());
+        let mut s = session_for(ActionId::Explain);
         let run = s.start();
         finish(&mut s, &run, &["First"], Ok(()));
         s
@@ -354,7 +347,7 @@ mod tests {
 
     /// An Explain session that has shown its first explanation, "First".
     fn explained() -> ActionSession {
-        let mut s = session_for(ActionId::Explain, Rc::default());
+        let mut s = session_for(ActionId::Explain);
         let run = s.start();
         finish(&mut s, &run, &["First"], Ok(()));
         s
@@ -414,7 +407,7 @@ mod tests {
     #[test]
     fn rewrite_actions_do_not_keep_a_conversation() {
         for action in [ActionId::Draft, ActionId::Translate] {
-            let mut s = session_for(action, Rc::default());
+            let mut s = session_for(action);
             let run = s.start();
             finish(&mut s, &run, &["First"], Ok(()));
             ask(&mut s, "shorter", "Second");
@@ -422,17 +415,5 @@ mod tests {
             assert!(!prompt.contains("<earlier_answer>"));
             assert!(!prompt.contains("shorter"));
         }
-    }
-
-    #[test]
-    fn reads_the_style_for_each_generation() {
-        let style = Rc::new(RefCell::new(Some("first style".to_string())));
-        let mut s = session_with_style(style.clone());
-        let first = s.start();
-        finish(&mut s, &first, &[], Ok(()));
-        *style.borrow_mut() = Some("second style".into());
-        let second = s.submit_input("again").unwrap();
-        assert!(first.request.system.contains("first style"));
-        assert!(second.request.system.contains("second style"));
     }
 }

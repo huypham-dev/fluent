@@ -830,14 +830,23 @@ export component Popup inherits Window {
                 height: 26px;
                 spacing: 6px;
                 alignment: start;
-                for label in root.quick: Rectangle {
+                for label in root.quick: chip := Rectangle {
                     property <bool> active: !root.generating && root.result != "";
-                    width: chip-text.preferred-width + 24px;
+                    // Long labels shrink and end with an ellipsis, so all of them fit.
+                    min-width: 48px;
+                    preferred-width: chip-text.preferred-width + 24px;
+                    max-width: chip-text.preferred-width + 24px;
                     border-radius: 13px;
                     background: chip-touch.has-hover && active ? root.tint.with-alpha(Theme.dark ? 0.34 : 0.24) : root.tint-soft;
                     opacity: active ? 1 : 0.5;
                     animate background, opacity { duration: 120ms; easing: ease-out; }
                     chip-text := Text {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
+                        overflow: elide;
                         text: label;
                         font-size: 12px;
                         color: Theme.text;
@@ -1112,6 +1121,137 @@ component Divider inherits Rectangle {
     background: Theme.line;
 }
 
+// A multi-line field that scrolls.
+component TextArea inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    callback edited();
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: input.has-focus ? #2f6fed : Theme.line;
+    background: Theme.field;
+    view := ScrollView {
+        x: 10px;
+        y: 8px;
+        width: parent.width - 14px;
+        height: parent.height - 16px;
+        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+        mouse-drag-pan-enabled: false;
+        content-width: self.visible-width;
+        content-height: max(self.visible-height, input.height);
+        input := TextInput {
+            x: 0;
+            y: 0;
+            width: view.width - 14px;
+            height: max(view.visible-height, self.preferred-height);
+            single-line: false;
+            wrap: word-wrap;
+            font-size: 12px;
+            color: Theme.text;
+            edited => {
+                root.edited();
+            }
+            cursor-position-changed(cpos) => {
+                if (cpos.y + view.content-y < 0) {
+                    view.content-y = -cpos.y;
+                } else if (cpos.y + 18px + view.content-y > view.visible-height) {
+                    view.content-y = view.visible-height - cpos.y - 18px;
+                }
+            }
+        }
+    }
+}
+
+component Tab inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    height: 28px;
+    border-radius: 8px;
+    background: selected ? Theme.card : touch.has-hover ? Theme.key : transparent;
+    border-width: selected ? 1px : 0;
+    border-color: Theme.line;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => {
+        root.clicked();
+    }
+    Text {
+        text: root.text;
+        font-size: 12px;
+        font-weight: root.selected ? 500 : 400;
+        color: root.selected ? Theme.text : Theme.muted;
+    }
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A heading, help and control stacked, padded like a Row.
+component Stack inherits VerticalLayout {
+    in property <string> label;
+    in property <string> help;
+    padding-left: 12px;
+    padding-right: 12px;
+    padding-top: 11px;
+    padding-bottom: 11px;
+    spacing: 6px;
+    alignment: start;
+    Text {
+        text: root.label;
+        font-size: 13px;
+        font-weight: 500;
+        color: Theme.text;
+    }
+    if root.help != "": Text {
+        text: root.help;
+        font-size: 12px;
+        color: Theme.muted;
+        wrap: word-wrap;
+    }
+    @children
+}
+
+// The prompt and quick buttons of one action.
+component ActionText inherits Section {
+    in-out property <string> prompt <=> prompt-area.text;
+    in-out property <string> quick <=> quick-area.text;
+    callback changed();
+    callback reset();
+    heading: "Instructions";
+    Stack {
+        label: "Prompt";
+        help: "{primary} and {secondary} become your languages. Fluent always adds its own safety rules.";
+        prompt-area := TextArea {
+            height: 128px;
+            edited => {
+                root.changed();
+            }
+        }
+    }
+    Divider { }
+    Stack {
+        label: "Quick buttons";
+        help: "One per line, up to 4. A click sends the line as your instruction.";
+        quick-area := TextArea {
+            height: 84px;
+            edited => {
+                root.changed();
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            PlainButton {
+                text: "Reset to default";
+                clicked => {
+                    root.reset();
+                }
+            }
+        }
+    }
+}
+
 export component SettingsWindow inherits Window {
     default-font-family: "Be Vietnam Pro";
     in property <[string]> hotkey-labels;
@@ -1126,6 +1266,14 @@ export component SettingsWindow inherits Window {
     in-out property <string> primary-language;
     in-out property <string> secondary-language;
     in-out property <string> cli-path;
+    // 0 is General, then Draft, Explain and Translate.
+    in-out property <int> tab;
+    in-out property <string> draft-prompt;
+    in-out property <string> draft-quick;
+    in-out property <string> explain-prompt;
+    in-out property <string> explain-quick;
+    in-out property <string> translate-prompt;
+    in-out property <string> translate-quick;
 
     // Set by the controller after comparing with the saved values.
     in property <bool> can-save;
@@ -1135,7 +1283,8 @@ export component SettingsWindow inherits Window {
 
     callback changed();
     callback save();
-    callback edit-style();
+    // 0 is Draft, 1 Explain, 2 Translate.
+    callback reset(int);
 
     title: "Fluent Settings";
     always-on-top: true;
@@ -1144,7 +1293,22 @@ export component SettingsWindow inherits Window {
     background: Theme.bg;
 
     VerticalLayout {
-        ScrollView {
+        HorizontalLayout {
+            padding: 8px;
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 4px;
+            for label[index] in ["General", "Draft", "Explain", "Translate"]: Tab {
+                text: label;
+                selected: root.tab == index;
+                clicked => {
+                    root.tab = index;
+                    page.content-y = 0px;
+                }
+            }
+        }
+        Divider { }
+        page := ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
                 padding: 16px;
@@ -1169,132 +1333,169 @@ export component SettingsWindow inherits Window {
                         }
                     }
                 }
-                Section {
-                    heading: "Selection";
-                    Row {
-                        label: "Hotkey";
-                        help: "Shows the icon bar for selected text.";
-                        ComboBox {
-                            height: 30px;
-                            model: root.hotkey-labels;
-                            current-index <=> root.hotkey-index;
-                            selected => {
-                                root.changed();
+                if root.tab == 0: VerticalLayout {
+                    spacing: 16px;
+                    Section {
+                        heading: "Selection";
+                        Row {
+                            label: "Hotkey";
+                            help: "Shows the icon bar for selected text.";
+                            ComboBox {
+                                height: 30px;
+                                model: root.hotkey-labels;
+                                current-index <=> root.hotkey-index;
+                                selected => {
+                                    root.changed();
+                                }
+                            }
+                        }
+                        Divider { }
+                        Row {
+                            label: "Show icon bar automatically";
+                            help: "Appears after you select text with the mouse.";
+                            // Stays at its own width, against the right edge of the control column.
+                            HorizontalLayout {
+                                alignment: end;
+                                Switch {
+                                    checked <=> root.auto-bar;
+                                    toggled => {
+                                        root.changed();
+                                    }
+                                }
                             }
                         }
                     }
-                    Divider { }
-                    Row {
-                        label: "Show icon bar automatically";
-                        help: "Appears after you select text with the mouse.";
-                        // Stays at its own width, against the right edge of the control column.
-                        HorizontalLayout {
-                            alignment: end;
-                            Switch {
-                                checked <=> root.auto-bar;
-                                toggled => {
+                    Section {
+                        heading: "Languages";
+                        Row {
+                            label: "Primary language";
+                            help: "Used for explanations and translations.";
+                            Field {
+                                text <=> root.primary-language;
+                                edited => {
+                                    root.changed();
+                                }
+                            }
+                        }
+                        Divider { }
+                        Row {
+                            label: "Secondary language";
+                            help: "Text in your primary language is translated into this one.";
+                            Field {
+                                text <=> root.secondary-language;
+                                edited => {
+                                    root.changed();
+                                }
+                            }
+                        }
+                    }
+                    Section {
+                        heading: "Claude";
+                        // Stacked, so a long path fits; padded like a Row.
+                        VerticalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            padding-top: 11px;
+                            padding-bottom: 11px;
+                            spacing: 6px;
+                            alignment: start;
+                            Text {
+                                text: "Claude CLI path";
+                                font-size: 13px;
+                                font-weight: 500;
+                                color: Theme.text;
+                            }
+                            Field {
+                                text <=> root.cli-path;
+                                font-size: 12px;
+                                edited => {
                                     root.changed();
                                 }
                             }
                         }
                     }
                 }
-                Section {
-                    heading: "Languages";
-                    Row {
-                        label: "Primary language";
-                        help: "Used for explanations and translations.";
-                        Field {
-                            text <=> root.primary-language;
-                            edited => {
-                                root.changed();
+                if root.tab == 1: VerticalLayout {
+                    spacing: 16px;
+                    Section {
+                        heading: "AI";
+                        Row {
+                            label: "Model";
+                            help: "Writes and rewrites your replies.";
+                            ComboBox {
+                                height: 30px;
+                                model: root.model-labels;
+                                current-index <=> root.draft-model-index;
+                                selected => {
+                                    root.changed();
+                                }
                             }
                         }
                     }
-                    Divider { }
-                    Row {
-                        label: "Secondary language";
-                        help: "Text in your primary language is translated into this one.";
-                        Field {
-                            text <=> root.secondary-language;
-                            edited => {
-                                root.changed();
-                            }
+                    ActionText {
+                        prompt <=> root.draft-prompt;
+                        quick <=> root.draft-quick;
+                        changed => {
+                            root.changed();
+                        }
+                        reset => {
+                            root.reset(0);
                         }
                     }
                 }
-                Section {
-                    heading: "AI";
-                    Row {
-                        label: "Draft reply model";
-                        help: "Writes and rewrites your replies.";
-                        ComboBox {
-                            height: 30px;
-                            model: root.model-labels;
-                            current-index <=> root.draft-model-index;
-                            selected => {
-                                root.changed();
+                if root.tab == 2: VerticalLayout {
+                    spacing: 16px;
+                    Section {
+                        heading: "AI";
+                        Row {
+                            label: "Model";
+                            help: "Also answers your follow-up questions.";
+                            ComboBox {
+                                height: 30px;
+                                model: root.model-labels;
+                                current-index <=> root.explain-model-index;
+                                selected => {
+                                    root.changed();
+                                }
                             }
                         }
                     }
-                    Divider { }
-                    Row {
-                        label: "Explain model";
-                        help: "Also answers your follow-up questions.";
-                        ComboBox {
-                            height: 30px;
-                            model: root.model-labels;
-                            current-index <=> root.explain-model-index;
-                            selected => {
-                                root.changed();
+                    ActionText {
+                        prompt <=> root.explain-prompt;
+                        quick <=> root.explain-quick;
+                        changed => {
+                            root.changed();
+                        }
+                        reset => {
+                            root.reset(1);
+                        }
+                    }
+                }
+                if root.tab == 3: VerticalLayout {
+                    spacing: 16px;
+                    Section {
+                        heading: "AI";
+                        Row {
+                            label: "Model";
+                            help: "Haiku may pick the wrong target language.";
+                            ComboBox {
+                                height: 30px;
+                                model: root.model-labels;
+                                current-index <=> root.translate-model-index;
+                                selected => {
+                                    root.changed();
+                                }
                             }
                         }
                     }
-                    Divider { }
-                    Row {
-                        label: "Translate model";
-                        help: "Haiku may pick the wrong target language.";
-                        ComboBox {
-                            height: 30px;
-                            model: root.model-labels;
-                            current-index <=> root.translate-model-index;
-                            selected => {
-                                root.changed();
-                            }
+                    ActionText {
+                        prompt <=> root.translate-prompt;
+                        quick <=> root.translate-quick;
+                        changed => {
+                            root.changed();
                         }
-                    }
-                    Divider { }
-                    Row {
-                        label: "Reply style";
-                        help: "Describe how your drafted replies should sound.";
-                        PlainButton {
-                            text: "Edit Style…";
-                            clicked => {
-                                root.edit-style();
-                            }
-                        }
-                    }
-                    Divider { }
-                    // Stacked, so a long path fits; padded like a Row.
-                    VerticalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        padding-top: 11px;
-                        padding-bottom: 11px;
-                        spacing: 6px;
-                        alignment: start;
-                        Text {
-                            text: "Claude CLI path";
-                            font-size: 13px;
-                            font-weight: 500;
-                            color: Theme.text;
-                        }
-                        Field {
-                            text <=> root.cli-path;
-                            font-size: 12px;
-                            edited => {
-                                root.changed();
-                            }
+                        reset => {
+                            root.reset(2);
                         }
                     }
                 }

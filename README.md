@@ -8,7 +8,7 @@ anything.
 
 | Action | Result |
 |---|---|
-| Draft reply | A reply in the language of the selected text, using your style file. You can edit it. |
+| Draft reply | A reply in the language of the selected text. You can edit it. |
 | Explain | An explanation in your primary language. It is read-only, and you can ask follow-up questions. |
 | Translate | Primary language to secondary language; any other language to primary. It is read-only, and you can ask for a rewrite. |
 
@@ -141,13 +141,11 @@ The hotkey, the model for each action, CLI path, languages, and automatic icon b
 changed under **Settings…** in the tray menu. Every action uses Sonnet by default; choose
 Opus for the most capable model, or Haiku for faster responses.
 
-## Your style
-
-Choose **Edit Style…** from the tray menu. The file is read for every Draft reply and
-is not used by other actions. It is at:
-
-- macOS: `~/Library/Application Support/Fluent/style.md`
-- Windows: `%APPDATA%\Fluent\style.md`
+Each action has its own tab in Settings, with its model, prompt, and up to four quick
+buttons. In a prompt, `{primary}` and `{secondary}` stand for your languages. Fluent adds
+its own rules after your prompt, such as treating the selected text as data. **Reset to
+default** brings the original prompt and buttons back. To make drafted replies sound like
+you, describe your role and how you write in the Draft prompt.
 
 ## Keys in the popup
 

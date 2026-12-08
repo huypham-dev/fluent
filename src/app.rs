@@ -10,8 +10,8 @@ use crate::ime::LostSpace;
 use crate::platform::{self, HookEvent};
 use crate::selection_detector::{MouseInfo, SelectionDetector};
 use crate::session::{ActionSession, Phase, Run, SessionConfig};
-use crate::settings::{self, HOTKEYS, Model, Settings};
-use crate::store::{StyleStore, log_event};
+use crate::settings::{self, Custom, HOTKEYS, Model, Settings};
+use crate::store::log_event;
 use crate::{Bar, ChatMessage, Hint, Popup, SettingsWindow};
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
@@ -178,10 +178,6 @@ impl App {
         self.data_dir.join("settings.json")
     }
 
-    fn style(&self) -> StyleStore {
-        StyleStore { path: self.data_dir.join("style.md") }
-    }
-
     fn now_ms(&self) -> u64 {
         self.started.elapsed().as_millis() as u64
     }
@@ -199,7 +195,6 @@ impl App {
             restore_lost_spaces(self.popup.window());
             restore_lost_spaces(self.settings_window.window());
         }
-        self.install_style_template_once();
         self.create_tray();
         self.wait_for_permission_then_start_hook();
         self.apply_hotkey();
@@ -210,42 +205,26 @@ impl App {
         }));
     }
 
-    fn install_style_template_once(&self) {
-        if self.settings.borrow().style_template_installed {
-            return;
-        }
-        match self.style().install_template() {
-            Ok(()) => {
-                self.settings.borrow_mut().style_template_installed = true;
-                let _ = settings::save_settings(&self.settings_path(), &self.settings.borrow());
-            }
-            Err(error) => self.log("style-template-failed", &[("error", error.to_string())]),
-        }
-    }
-
     fn create_tray(self: &Rc<Self>) {
         let settings_item = MenuItem::new("Settings…", true, None);
-        let style_item = MenuItem::new("Edit Style…", true, None);
         let log_item = MenuItem::new("Open Diagnostic Log", true, None);
         let version_item = MenuItem::new(concat!("Version ", env!("CARGO_PKG_VERSION")), false, None);
         let quit_item = MenuItem::new("Quit Fluent", true, None);
         let menu = Menu::new();
         let _ = menu.append_items(&[
             &settings_item,
-            &style_item,
             &log_item,
             &PredefinedMenuItem::separator(),
             &version_item,
             &quit_item,
         ]);
-        let ids = [settings_item.id().clone(), style_item.id().clone(), log_item.id().clone(), quit_item.id().clone()];
+        let ids = [settings_item.id().clone(), log_item.id().clone(), quit_item.id().clone()];
         MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
             let index = ids.iter().position(|id| *id == event.id);
             post(move |app| match index {
                 Some(0) => app.open_settings(),
-                Some(1) => app.edit_style(),
-                Some(2) => platform::open_path(&app.log_path()),
-                Some(3) => app.quit(),
+                Some(1) => platform::open_path(&app.log_path()),
+                Some(2) => app.quit(),
                 _ => {}
             });
         }));
@@ -326,7 +305,7 @@ impl App {
         let settings = &self.settings_window;
         settings.on_changed(|| with_app(|app| app.refresh_settings_form(None)));
         settings.on_save(|| with_app(|app| app.save_settings()));
-        settings.on_edit_style(|| with_app(|app| app.edit_style()));
+        settings.on_reset(|action| with_app(|app| app.reset_action_text(action)));
         settings.window().on_close_requested(|| {
             with_app(|app| app.settings_open.set(false));
             slint::CloseRequestResponse::HideWindow
@@ -594,13 +573,12 @@ impl App {
     fn start_session(self: &Rc<Self>, action: ActionId, selected_text: String) {
         let source = one_line(&selected_text);
         let settings = self.settings.borrow().clone();
-        let style = self.style();
         let mut session = ActionSession::new(SessionConfig {
             action,
             selected_text,
-            primary_language: settings.primary_language,
-            secondary_language: settings.secondary_language,
-            load_style: Box::new(move || style.load()),
+            task: action.task(&settings),
+            primary_language: settings.primary_language.clone(),
+            secondary_language: settings.secondary_language.clone(),
         });
         let run = session.start();
         *self.session.borrow_mut() = Some(session);
@@ -614,7 +592,7 @@ impl App {
         self.popup.set_editable(info.editable);
         self.popup.set_input_label(info.input_label.into());
         self.popup.set_source(source.into());
-        let quick: Vec<SharedString> = info.quick.iter().map(|q| (*q).into()).collect();
+        let quick: Vec<SharedString> = action.quick(&settings).into_iter().map(Into::into).collect();
         self.popup.set_quick(ModelRc::new(VecModel::from(quick)));
         self.render_session();
         self.open_popup(self.selection_point.get());
@@ -861,6 +839,46 @@ impl App {
         window.set_primary_language(settings.primary_language.as_str().into());
         window.set_secondary_language(settings.secondary_language.as_str().into());
         window.set_cli_path(settings.cli_path.as_str().into());
+        for action in ActionId::ALL {
+            self.fill_action_text(action, &action.task(settings), &action.quick(settings));
+        }
+    }
+
+    fn fill_action_text(&self, action: ActionId, prompt: &str, quick: &[String]) {
+        let window = &self.settings_window;
+        let (prompt, quick) = (SharedString::from(prompt), SharedString::from(quick.join("\n")));
+        match action {
+            ActionId::Draft => {
+                window.set_draft_prompt(prompt);
+                window.set_draft_quick(quick);
+            }
+            ActionId::Explain => {
+                window.set_explain_prompt(prompt);
+                window.set_explain_quick(quick);
+            }
+            ActionId::Translate => {
+                window.set_translate_prompt(prompt);
+                window.set_translate_quick(quick);
+            }
+        }
+    }
+
+    /// Puts the default prompt and buttons back in the form. Save keeps them.
+    fn reset_action_text(&self, index: i32) {
+        let Some(action) = ActionId::ALL.get(index as usize).copied() else { return };
+        let defaults = settings::defaults();
+        self.fill_action_text(action, &action.task(&defaults), &action.quick(&defaults));
+        self.refresh_settings_form(None);
+    }
+
+    fn read_action_text(&self, action: ActionId) -> Custom {
+        let window = &self.settings_window;
+        let (prompt, quick) = match action {
+            ActionId::Draft => (window.get_draft_prompt(), window.get_draft_quick()),
+            ActionId::Explain => (window.get_explain_prompt(), window.get_explain_quick()),
+            ActionId::Translate => (window.get_translate_prompt(), window.get_translate_quick()),
+        };
+        Custom { prompt: action.custom_prompt(&prompt), quick: action.custom_quick(&quick) }
     }
 
     fn read_settings_form(&self) -> Settings {
@@ -875,7 +893,7 @@ impl App {
             primary_language: window.get_primary_language().trim().to_string(),
             secondary_language: window.get_secondary_language().trim().to_string(),
             auto_bar: window.get_auto_bar(),
-            style_template_installed: self.settings.borrow().style_template_installed,
+            custom: ActionId::ALL.map(|action| self.read_action_text(action)),
         }
     }
 
@@ -923,12 +941,6 @@ impl App {
             }
             Err(error) => self.refresh_settings_form(Some((&format!("Could not save: {error}"), "error"))),
         }
-    }
-
-    fn edit_style(&self) {
-        let store = self.style();
-        let _ = store.install_template();
-        platform::open_path(&store.path);
     }
 }
 

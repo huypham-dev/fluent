@@ -353,7 +353,7 @@ const SCENES: [Scene; 3] = [
     Scene {
         msg: 0,
         action: "draft",
-        caption: "Draft reply  ·  in the language of the message, in your style",
+        caption: "Draft reply  ·  in the language of the message",
         results: &[
             "Sure, I'll review it this afternoon. I'll look closely at the migration step and leave comments if anything needs a change.",
             "Sure, I'll review it this afternoon.",
