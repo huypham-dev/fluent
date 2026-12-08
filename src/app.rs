@@ -155,6 +155,7 @@ impl App {
             tray: RefCell::new(None),
             permission_timer: Timer::default(),
         });
+        app.popup.set_version(concat!("v", env!("CARGO_PKG_VERSION")).into());
         APP.with(|cell| {
             let _ = cell.set(app.clone());
         });
@@ -219,10 +220,17 @@ impl App {
         let settings_item = MenuItem::new("Settings…", true, None);
         let style_item = MenuItem::new("Edit Style…", true, None);
         let log_item = MenuItem::new("Open Diagnostic Log", true, None);
+        let version_item = MenuItem::new(concat!("Version ", env!("CARGO_PKG_VERSION")), false, None);
         let quit_item = MenuItem::new("Quit Fluent", true, None);
         let menu = Menu::new();
-        let _ =
-            menu.append_items(&[&settings_item, &style_item, &log_item, &PredefinedMenuItem::separator(), &quit_item]);
+        let _ = menu.append_items(&[
+            &settings_item,
+            &style_item,
+            &log_item,
+            &PredefinedMenuItem::separator(),
+            &version_item,
+            &quit_item,
+        ]);
         let ids = [settings_item.id().clone(), style_item.id().clone(), log_item.id().clone(), quit_item.id().clone()];
         MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
             let index = ids.iter().position(|id| *id == event.id);

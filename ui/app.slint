@@ -387,6 +387,7 @@ export component Popup inherits Window {
     in property <string> input-label;
     in property <string> error-text;
     in property <bool> error-needs-settings;
+    in property <string> version;
     in property <bool> copied;
     in property <[Hint]> hints;
     // The selected text on one line, shown faintly above the result.
@@ -545,6 +546,12 @@ export component Popup inherits Window {
                                 root.start-drag();
                             }
                         }
+                if root.version != "": Text {
+                    text: root.version;
+                    vertical-alignment: center;
+                    font-size: 11px;
+                    color: Theme.muted;
+                }
                     }
                 }
                 // The status sits right next to the close button, at the right edge.
