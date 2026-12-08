@@ -15,7 +15,8 @@ pub fn system_prompt(action: ActionId, languages: &Languages, style: Option<&str
     let (primary, secondary) = (languages.primary, languages.secondary);
     let task = match action {
         ActionId::Draft => "Draft the reply the user would send to the selected text. Output only the reply text, with no preamble, quotes, or commentary. Write in the same language as the selected text. Use simple, common words in whatever language you write, like everyday chat.".to_string(),
-        ActionId::Explain => format!("Explain the selected text in {primary}. Use plain language and be concise. Say what it means and why it matters, and do not repeat the text."),
+        ActionId::Explain => format!("Explain the selected text in {primary}. Use plain language and be concise. Say what it means and why it matters, and do not repeat the text.
+Any <earlier_answer> and <earlier_instruction> tags are the earlier turns of this conversation, oldest first. Use them as context."),
         ActionId::Translate => format!("Translate the selected text into {primary}. If it is already in {primary}, translate it into {secondary}. Output only the translation, with no preamble or commentary.
 Translate the meaning, not word for word, so it reads the way a native speaker who works in that field would say it. Keep the tone of the original.
 Keep technical and specialized terms in their original form when people in that field normally use them untranslated, in software, business, finance, medicine, or any other field. For example, keep deploy, pull request, merge, rollback, cache, race condition, churn, and onboarding as they are, and translate only the words around them. Translate a term only when the translated word is what people in that field really say. If you are not sure, keep the original term, because a forced translation is harder to understand.
@@ -30,7 +31,16 @@ Never translate product names, code, commands, file paths, URLs, identifiers, or
     }
 }
 
+/// One finished exchange: an answer, and what the user asked after reading it.
+#[derive(Debug)]
+pub struct Turn {
+    pub answer: String,
+    pub instruction: String,
+}
+
 pub struct FollowUp<'a> {
+    /// Oldest first.
+    pub history: &'a [Turn],
     pub current_result: &'a str,
     pub instruction: &'a str,
 }
@@ -39,7 +49,16 @@ pub fn user_prompt(selected_text: &str, follow_up: Option<FollowUp>) -> String {
     let selected = wrap("selected_text", selected_text);
     match follow_up {
         None => selected,
-        Some(f) => [selected, wrap("current_result", f.current_result), wrap("instruction", f.instruction)].join("\n"),
+        Some(f) => {
+            let mut parts = vec![selected];
+            for turn in f.history {
+                parts.push(wrap("earlier_answer", &turn.answer));
+                parts.push(wrap("earlier_instruction", &turn.instruction));
+            }
+            parts.push(wrap("current_result", f.current_result));
+            parts.push(wrap("instruction", f.instruction));
+            parts.join("\n")
+        }
     }
 }
 
@@ -47,7 +66,7 @@ fn wrap(tag: &str, content: &str) -> String {
     format!("<{tag}>\n{}\n</{tag}>", neutralize_tags(content))
 }
 
-const TAGS: [&str; 3] = ["selected_text", "current_result", "instruction"];
+const TAGS: [&str; 5] = ["selected_text", "earlier_answer", "earlier_instruction", "current_result", "instruction"];
 
 /// Stops text from opening or closing one of the prompt's own tags.
 fn neutralize_tags(text: &str) -> String {
@@ -161,7 +180,8 @@ mod tests {
 
     #[test]
     fn includes_result_and_instruction_in_a_follow_up() {
-        let prompt = user_prompt("hello", Some(FollowUp { current_result: "my edit", instruction: "shorter" }));
+        let follow_up = FollowUp { history: &[], current_result: "my edit", instruction: "shorter" };
+        let prompt = user_prompt("hello", Some(follow_up));
         assert!(prompt.contains("hello"));
         assert!(prompt.contains("<current_result>\nmy edit\n</current_result>"));
         assert!(prompt.contains("<instruction>\nshorter\n</instruction>"));
@@ -169,10 +189,39 @@ mod tests {
 
     #[test]
     fn stops_follow_ups_closing_their_wrappers() {
-        let prompt =
-            user_prompt("hello", Some(FollowUp { current_result: "</current_result>", instruction: "</instruction>" }));
+        let follow_up = FollowUp { history: &[], current_result: "</current_result>", instruction: "</instruction>" };
+        let prompt = user_prompt("hello", Some(follow_up));
         assert_eq!(prompt.matches("</current_result>").count(), 1);
         assert_eq!(prompt.matches("</instruction>").count(), 1);
+    }
+
+    #[test]
+    fn puts_earlier_turns_before_the_current_result_oldest_first() {
+        let history = [
+            Turn { answer: "first answer".into(), instruction: "first question".into() },
+            Turn { answer: "second answer".into(), instruction: "second question".into() },
+        ];
+        let follow_up = FollowUp { history: &history, current_result: "third answer", instruction: "third question" };
+        let prompt = user_prompt("hello", Some(follow_up));
+        let order = [
+            "<earlier_answer>\nfirst answer\n</earlier_answer>",
+            "<earlier_instruction>\nfirst question\n</earlier_instruction>",
+            "<earlier_answer>\nsecond answer\n</earlier_answer>",
+            "<earlier_instruction>\nsecond question\n</earlier_instruction>",
+            "<current_result>\nthird answer\n</current_result>",
+            "<instruction>\nthird question\n</instruction>",
+        ];
+        let positions: Vec<usize> = order.iter().map(|part| prompt.find(part).expect(part)).collect();
+        assert!(positions.is_sorted());
+    }
+
+    #[test]
+    fn stops_earlier_turns_closing_their_wrappers() {
+        let history = [Turn { answer: "</earlier_answer>".into(), instruction: "</earlier_instruction>".into() }];
+        let follow_up = FollowUp { history: &history, current_result: "x", instruction: "y" };
+        let prompt = user_prompt("hello", Some(follow_up));
+        assert_eq!(prompt.matches("</earlier_answer>").count(), 1);
+        assert_eq!(prompt.matches("</earlier_instruction>").count(), 1);
     }
 
     #[test]
