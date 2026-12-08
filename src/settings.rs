@@ -7,15 +7,17 @@ pub const HOTKEYS: [&str; 3] = ["Control+Alt+R", "Control+Alt+D", "Control+Shift
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Model {
     Sonnet,
+    Opus,
     Haiku,
 }
 
 impl Model {
-    pub const ALL: [Model; 2] = [Model::Sonnet, Model::Haiku];
+    pub const ALL: [Model; 3] = [Model::Sonnet, Model::Opus, Model::Haiku];
 
     pub fn key(self) -> &'static str {
         match self {
             Model::Sonnet => "sonnet",
+            Model::Opus => "opus",
             Model::Haiku => "haiku",
         }
     }
@@ -23,6 +25,7 @@ impl Model {
     pub fn label(self) -> &'static str {
         match self {
             Model::Sonnet => "Sonnet: better writing",
+            Model::Opus => "Opus: most capable, slower",
             Model::Haiku => "Haiku: faster",
         }
     }
@@ -168,6 +171,17 @@ mod tests {
         assert!(!parsed.auto_bar);
         assert_eq!(parsed.primary_language, "Japanese");
         assert_eq!(parsed.hotkey, "Control+Alt+D");
+    }
+
+    #[test]
+    fn keeps_opus_for_every_action() {
+        let parsed = parse_settings(
+            &json!({ "draftModel": "opus", "explainModel": "opus", "translateModel": "opus" }),
+            &defaults(),
+        );
+        assert_eq!(parsed.draft_model.key(), "opus");
+        assert_eq!(parsed.explain_model.key(), "opus");
+        assert_eq!(parsed.translate_model.key(), "opus");
     }
 
     #[test]

@@ -234,8 +234,11 @@ fn main() {
         "Control + Option + D".into(),
         "Control + Shift + Space".into(),
     ])));
-    settings
-        .set_model_labels(ModelRc::new(VecModel::from(vec!["Sonnet: better writing".into(), "Haiku: faster".into()])));
+    settings.set_model_labels(ModelRc::new(VecModel::from(vec![
+        "Sonnet: better writing".into(),
+        "Opus: most capable, slower".into(),
+        "Haiku: faster".into(),
+    ])));
     settings.set_auto_bar(true);
     settings.set_primary_language("Vietnamese".into());
     settings.set_secondary_language("English".into());

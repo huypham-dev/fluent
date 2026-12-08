@@ -139,7 +139,7 @@ running in a terminal.
 
 The hotkey, the model for each action, CLI path, languages, and automatic icon bar can be
 changed under **Settings…** in the tray menu. Every action uses Sonnet by default; choose
-Haiku for faster responses.
+Opus for the most capable model, or Haiku for faster responses.
 
 ## Your style
 
