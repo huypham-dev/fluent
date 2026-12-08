@@ -7,6 +7,9 @@ use slint::{ComponentHandle, LogicalPosition};
 use std::time::Duration;
 
 const ICON_LABELS: [&str; 3] = ["Draft", "Explain", "Translate"];
+const ICON_TIPS: [&str; 3] =
+    ["Draft a reply to this text", "Explain this in Vietnamese", "Translate the selected text"];
+const CLOSE_TIP: &str = "Close this popup (Esc)";
 
 fn init() {
     i_slint_backend_testing::init_no_event_loop();
@@ -15,6 +18,7 @@ fn init() {
 fn bar(tip_above: bool) -> Bar {
     let bar = Bar::new().unwrap();
     bar.set_tip_above(tip_above);
+    bar.set_primary_language("Vietnamese".into());
     bar.set_shown(true);
     bar.show().unwrap();
     settle();
@@ -108,10 +112,11 @@ struct Target {
 fn bar_targets(tip_above: bool) -> Vec<Target> {
     ICON_LABELS
         .into_iter()
-        .map(|label| {
+        .zip(ICON_TIPS)
+        .map(|(label, text)| {
             let bar = bar(tip_above);
             let element = button(&bar, label);
-            Target { name: label, text: label, host: Host::Bar(bar), element, above: tip_above }
+            Target { name: label, text, host: Host::Bar(bar), element, above: tip_above }
         })
         .collect()
 }
@@ -120,8 +125,8 @@ fn targets() -> Vec<Target> {
     let mut all = bar_targets(true);
     for (name, kind) in [("session close", "session"), ("message close", "message")] {
         let popup = popup(kind);
-        let element = button(&popup, "Close");
-        all.push(Target { name, text: "Close", host: Host::Popup(popup), element, above: false });
+        let element = button(&popup, CLOSE_TIP);
+        all.push(Target { name, text: CLOSE_TIP, host: Host::Popup(popup), element, above: false });
     }
     all
 }
@@ -134,7 +139,7 @@ fn icon_controls_have_accessible_labels() {
         button(&bar, label);
     }
     for kind in ["session", "message"] {
-        button(&popup(kind), "Close");
+        button(&popup(kind), CLOSE_TIP);
     }
 }
 
