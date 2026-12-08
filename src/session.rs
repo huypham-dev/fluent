@@ -1,6 +1,6 @@
 use crate::actions::ActionId;
 use crate::cli::CliError;
-use crate::prompt::{FollowUp, Languages, system_prompt, user_prompt};
+use crate::prompt::{FollowUp, Languages, Turn, system_prompt, user_prompt};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
@@ -47,6 +47,10 @@ pub struct ActionSession {
     last_prompt: String,
     previous_result: String,
     received_text: bool,
+    /// Earlier turns of an Explain conversation. Kept in memory only.
+    history: Vec<Turn>,
+    /// Joins the history once its answer starts, so an unanswered question is left out.
+    pending_turn: Option<Turn>,
 }
 
 impl ActionSession {
@@ -59,6 +63,8 @@ impl ActionSession {
             last_prompt,
             previous_result: String::new(),
             received_text: false,
+            history: Vec::new(),
+            pending_turn: None,
         }
     }
 
@@ -79,8 +85,11 @@ impl ActionSession {
         if instruction.is_empty() {
             return None;
         }
-        let prompt =
-            user_prompt(&self.config.selected_text, Some(FollowUp { current_result: &self.state.result, instruction }));
+        let follow_up = FollowUp { history: &self.history, current_result: &self.state.result, instruction };
+        let prompt = user_prompt(&self.config.selected_text, Some(follow_up));
+        // Draft and Translate rewrite one result, so only Explain is a conversation.
+        self.pending_turn = (self.config.action == ActionId::Explain)
+            .then(|| Turn { answer: self.state.result.clone(), instruction: instruction.to_string() });
         Some(self.run(prompt))
     }
 
@@ -101,6 +110,7 @@ impl ActionSession {
             return false;
         }
         self.received_text = true;
+        self.history.extend(self.pending_turn.take());
         self.state.result.push_str(text);
         true
     }
@@ -150,8 +160,12 @@ mod tests {
     use std::rc::Rc;
 
     fn session_with_style(style: Rc<RefCell<Option<String>>>) -> ActionSession {
+        session_for(ActionId::Draft, style)
+    }
+
+    fn session_for(action: ActionId, style: Rc<RefCell<Option<String>>>) -> ActionSession {
         ActionSession::new(SessionConfig {
-            action: ActionId::Draft,
+            action,
             selected_text: "Review my PR?".into(),
             primary_language: "Vietnamese".into(),
             secondary_language: "English".into(),
@@ -263,6 +277,78 @@ mod tests {
         s.on_text(run.id, "x");
         s.set_result("mine");
         assert_eq!(s.state.result, "x");
+    }
+
+    /// An Explain session that has shown its first explanation, "First".
+    fn explained() -> ActionSession {
+        let mut s = session_for(ActionId::Explain, Rc::default());
+        let run = s.start();
+        finish(&mut s, &run, &["First"], Ok(()));
+        s
+    }
+
+    fn ask(s: &mut ActionSession, question: &str, answer: &str) -> String {
+        let run = s.submit_input(question).unwrap();
+        finish(s, &run, &[answer], Ok(()));
+        run.request.prompt
+    }
+
+    #[test]
+    fn explain_sends_the_whole_conversation_in_a_follow_up() {
+        let mut s = explained();
+        ask(&mut s, "why?", "Second");
+        ask(&mut s, "example?", "Third");
+        let prompt = ask(&mut s, "and then?", "Fourth");
+        for part in ["First", "why?", "Second", "example?", "Third", "and then?"] {
+            assert_eq!(prompt.matches(part).count(), 1, "{part}");
+        }
+        assert!(prompt.contains("<current_result>\nThird\n</current_result>"));
+    }
+
+    #[test]
+    fn explain_leaves_an_unanswered_question_out_of_the_conversation() {
+        let mut s = explained();
+        let failed = s.submit_input("lost question").unwrap();
+        finish(&mut s, &failed, &[], Err(error(CliErrorKind::Timeout, "slow")));
+        let prompt = ask(&mut s, "why?", "Second");
+        assert!(!prompt.contains("lost question"));
+        assert!(!prompt.contains("<earlier_answer>"));
+        assert!(prompt.contains("<current_result>\nFirst\n</current_result>"));
+    }
+
+    #[test]
+    fn explain_remembers_a_question_answered_on_retry() {
+        let mut s = explained();
+        let failed = s.submit_input("why?").unwrap();
+        finish(&mut s, &failed, &[], Err(error(CliErrorKind::Timeout, "slow")));
+        let retry = s.retry();
+        finish(&mut s, &retry, &["Sec", "ond"], Ok(()));
+        let prompt = ask(&mut s, "example?", "Third");
+        assert_eq!(prompt.matches("why?").count(), 1);
+        assert_eq!(prompt.matches("<earlier_answer>").count(), 1);
+    }
+
+    #[test]
+    fn explain_remembers_a_question_with_a_partial_answer() {
+        let mut s = explained();
+        let failed = s.submit_input("why?").unwrap();
+        finish(&mut s, &failed, &["Beca"], Err(error(CliErrorKind::Failed, "usage limit")));
+        let prompt = ask(&mut s, "go on", "Second");
+        assert!(prompt.contains("<earlier_instruction>\nwhy?\n</earlier_instruction>"));
+        assert!(prompt.contains("<current_result>\nBeca\n</current_result>"));
+    }
+
+    #[test]
+    fn rewrite_actions_do_not_keep_a_conversation() {
+        for action in [ActionId::Draft, ActionId::Translate] {
+            let mut s = session_for(action, Rc::default());
+            let run = s.start();
+            finish(&mut s, &run, &["First"], Ok(()));
+            ask(&mut s, "shorter", "Second");
+            let prompt = ask(&mut s, "friendlier", "Third");
+            assert!(!prompt.contains("<earlier_answer>"));
+            assert!(!prompt.contains("shorter"));
+        }
     }
 
     #[test]
