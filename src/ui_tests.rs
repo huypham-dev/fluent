@@ -415,3 +415,11 @@ fn enter_on_an_empty_input_copies_a_draft() {
     assert_eq!(enter_after_ready(true, "hi"), (0, vec!["hi".to_string()]));
     assert_eq!(enter_after_ready(false, ""), (0, vec![]));
 }
+
+#[test]
+fn popup_has_resize_grips_on_every_edge_and_corner() {
+    init();
+    let popup = popup("session");
+    let grips = ElementHandle::find_by_accessible_label(&popup, "Resize window").count();
+    assert_eq!(grips, 8, "four edges and four corners");
+}

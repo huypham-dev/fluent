@@ -432,6 +432,8 @@ export component Popup inherits Window {
     callback open-settings();
     callback open-accessibility();
     callback start-drag();
+    // Starts a native resize from one edge or corner: "n", "se", ...
+    callback start-resize(string);
 
     // Moves focus once a generation finishes; the controller calls it.
     public function focus-after-ready() {
@@ -461,8 +463,10 @@ export component Popup inherits Window {
     title: "Fluent";
     no-frame: true;
     always-on-top: true;
-    width: 536px;
-    height: 446px;
+    preferred-width: 536px;
+    preferred-height: 446px;
+    min-width: 360px;
+    min-height: 300px;
     background: transparent;
     forward-focus: keys;
 
@@ -486,7 +490,7 @@ export component Popup inherits Window {
             x: 18px;
             y: root.side == "below" ? 28px : root.side == "above" ? 18px : 23px;
             width: parent.width - 36px;
-            height: 400px;
+            height: parent.height - 46px;
             border-radius: 12px;
             border-width: 1px;
             border-color: Theme.line;
@@ -494,6 +498,30 @@ export component Popup inherits Window {
             drop-shadow-blur: 18px;
             drop-shadow-offset-y: 6px;
             drop-shadow-color: #0000002e;
+        }
+
+        // Invisible handles on the card's edges and corners, for the frameless window.
+        for g[i] in [
+            { d: "n", x: 0, y: 0, w: 1, h: 0 }, { d: "s", x: 0, y: 1, w: 1, h: 0 },
+            { d: "w", x: 0, y: 0, w: 0, h: 1 }, { d: "e", x: 1, y: 0, w: 0, h: 1 },
+            { d: "nw", x: 0, y: 0, w: 0, h: 0 }, { d: "ne", x: 1, y: 0, w: 0, h: 0 },
+            { d: "sw", x: 0, y: 1, w: 0, h: 0 }, { d: "se", x: 1, y: 1, w: 0, h: 0 },
+        ]: TouchArea {
+            accessible-role: button;
+            accessible-label: "Resize window";
+            property <length> edge: 8px;
+            x: g.w == 1 ? 12px : g.x == 0 ? 0px : root.width - self.width;
+            y: g.h == 1 ? 12px : g.y == 0 ? 0px : root.height - self.height;
+            width: g.w == 1 ? root.width - 24px : g.h == 1 ? edge : 12px;
+            height: g.h == 1 ? root.height - 24px : g.w == 1 ? edge : 12px;
+            mouse-cursor: g.d == "n" || g.d == "s" ? MouseCursor.ns-resize
+                : g.d == "w" || g.d == "e" ? MouseCursor.ew-resize
+                : g.d == "nw" || g.d == "se" ? MouseCursor.nwse-resize : MouseCursor.nesw-resize;
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                    root.start-resize(g.d);
+                }
+            }
         }
 
         // The arrow: a triangle drawn over the card's edge, toward the selection.

@@ -48,7 +48,8 @@ pub fn with_window_kind<T>(kind: WindowKind, create: impl FnOnce() -> T) -> T {
 fn window_attributes(attributes: WindowAttributes) -> WindowAttributes {
     match NEXT_WINDOW.with(Cell::get) {
         WindowKind::Bar => attributes.with_active(false).with_resizable(false),
-        WindowKind::Popup | WindowKind::Settings => attributes.with_resizable(false),
+        WindowKind::Popup => attributes.with_resizable(true),
+        WindowKind::Settings => attributes.with_resizable(false),
         WindowKind::Other => attributes,
     }
 }
