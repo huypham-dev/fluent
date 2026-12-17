@@ -17,6 +17,7 @@ use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use slint::winit_030::winit::event::{ElementState, Ime, WindowEvent as WinitEvent};
 use slint::winit_030::winit::keyboard::{KeyCode, PhysicalKey};
+use slint::winit_030::winit::window::ResizeDirection;
 use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::{Cell, OnceCell, RefCell};
@@ -290,6 +291,26 @@ impl App {
                 app.popup.set_side(SharedString::new());
                 app.popup.window().with_winit_window(|window| {
                     let _ = window.drag_window();
+                });
+            })
+        });
+
+        popup.on_start_resize(|direction| {
+            with_app(|app| {
+                let direction = match direction.as_str() {
+                    "n" => ResizeDirection::North,
+                    "s" => ResizeDirection::South,
+                    "w" => ResizeDirection::West,
+                    "e" => ResizeDirection::East,
+                    "nw" => ResizeDirection::NorthWest,
+                    "ne" => ResizeDirection::NorthEast,
+                    "sw" => ResizeDirection::SouthWest,
+                    _ => ResizeDirection::SouthEast,
+                };
+                // The arrow no longer points at the selection once the window changes shape.
+                app.popup.set_side(SharedString::new());
+                app.popup.window().with_winit_window(|window| {
+                    let _ = window.drag_resize_window(direction);
                 });
             })
         });
