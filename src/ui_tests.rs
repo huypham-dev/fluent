@@ -423,3 +423,36 @@ fn popup_has_resize_grips_on_every_edge_and_corner() {
     let grips = ElementHandle::find_by_accessible_label(&popup, "Resize window").count();
     assert_eq!(grips, 8, "four edges and four corners");
 }
+
+#[test]
+fn bundled_translation_switches_labels_without_a_restart() {
+    init();
+    let bar = bar(true);
+    let popup = popup("session");
+    button(&bar, "Explain");
+    button(&popup, CLOSE_TIP);
+
+    slint::select_bundled_translation("vi").unwrap();
+    settle();
+    for label in ["Soạn", "Giải thích", "Dịch"] {
+        button(&bar, label);
+    }
+    button(&popup, "Đóng cửa sổ này (Esc)");
+
+    slint::select_bundled_translation("en").unwrap();
+    settle();
+    button(&bar, "Explain");
+    button(&popup, CLOSE_TIP);
+}
+
+#[test]
+fn settings_window_offers_both_interface_languages() {
+    use slint::Model;
+    init();
+    let window = settings_window();
+    let labels: Vec<_> = crate::i18n::Language::ALL.iter().map(|l| slint::SharedString::from(l.label())).collect();
+    window.set_language_labels(ModelRc::new(VecModel::from(labels)));
+    settle();
+    assert_eq!(window.get_language_index(), 0);
+    assert_eq!(window.get_language_labels().row_count(), 2);
+}

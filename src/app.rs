@@ -6,6 +6,7 @@ use crate::capture::{Capture, CaptureOptions, capture_selection, new_marker};
 use crate::cli::{CliErrorKind, CliEvent, CliOptions, CliRun, run_cli};
 use crate::geometry::{Point, PopupSide, bar_placement, bar_strip, popup_centered, popup_placement, selection_anchor};
 use crate::held_keys::HeldKeys;
+use crate::i18n::{self, Language, tr, tr_with};
 use crate::ime::LostSpace;
 use crate::platform::{self, HookEvent};
 use crate::selection_detector::{MouseInfo, SelectionDetector};
@@ -95,6 +96,8 @@ pub struct App {
     hotkeys: RefCell<Option<GlobalHotKeyManager>>,
     hotkey: RefCell<Option<HotKey>>,
     tray: RefCell<Option<TrayIcon>>,
+    /// Settings, Open Diagnostic Log, Version and Quit, kept to retitle them on a language change.
+    tray_items: RefCell<Vec<MenuItem>>,
     permission_timer: Timer,
 }
 
@@ -157,6 +160,7 @@ impl App {
             hotkeys: RefCell::new(None),
             hotkey: RefCell::new(None),
             tray: RefCell::new(None),
+            tray_items: RefCell::default(),
             permission_timer: Timer::default(),
         });
         app.popup.set_version(concat!("v", env!("CARGO_PKG_VERSION")).into());
@@ -192,6 +196,8 @@ impl App {
     /// Runs once the event loop is running, which the tray and hotkey need on macOS.
     pub fn start(self: &Rc<Self>) {
         platform::hide_dock_icon();
+        let language = self.settings.borrow().language;
+        self.apply_language(language);
         if cfg!(target_os = "macos") {
             restore_lost_spaces(self.popup.window());
             restore_lost_spaces(self.settings_window.window());
@@ -207,10 +213,10 @@ impl App {
     }
 
     fn create_tray(self: &Rc<Self>) {
-        let settings_item = MenuItem::new("Settings…", true, None);
-        let log_item = MenuItem::new("Open Diagnostic Log", true, None);
-        let version_item = MenuItem::new(concat!("Version ", env!("CARGO_PKG_VERSION")), false, None);
-        let quit_item = MenuItem::new("Quit Fluent", true, None);
+        let settings_item = MenuItem::new(tr("Settings…"), true, None);
+        let log_item = MenuItem::new(tr("Open Diagnostic Log"), true, None);
+        let version_item = MenuItem::new(version_text(), false, None);
+        let quit_item = MenuItem::new(tr("Quit Fluent"), true, None);
         let menu = Menu::new();
         let _ = menu.append_items(&[
             &settings_item,
@@ -220,6 +226,8 @@ impl App {
             &quit_item,
         ]);
         let ids = [settings_item.id().clone(), log_item.id().clone(), quit_item.id().clone()];
+        *self.tray_items.borrow_mut() =
+            vec![settings_item.clone(), log_item.clone(), version_item.clone(), quit_item.clone()];
         MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
             let index = ids.iter().position(|id| *id == event.id);
             post(move |app| match index {
@@ -600,16 +608,22 @@ impl App {
         self.last_phase.set(None);
         let info = action.info();
         self.popup.set_kind("session".into());
-        self.popup.set_heading(info.title.into());
         self.popup.set_action(action.key().into());
         self.popup.set_enter_copies(info.enter_copies);
-        self.popup.set_input_label(info.input_label.into());
         self.popup.set_source(source.into());
-        let quick: Vec<SharedString> = action.quick(&settings).into_iter().map(Into::into).collect();
-        self.popup.set_quick(ModelRc::new(VecModel::from(quick)));
+        self.render_action_texts(action, &settings);
         self.render_session();
         self.open_popup(self.selection_point.get());
         self.launch(run);
+    }
+
+    /// The popup texts that depend on the action and the interface language.
+    fn render_action_texts(&self, action: ActionId, settings: &Settings) {
+        let info = action.info();
+        self.popup.set_heading(tr(info.title).into());
+        self.popup.set_input_label(tr(info.input_label).into());
+        let quick: Vec<SharedString> = action.quick(settings).iter().map(|q| tr(q).into()).collect();
+        self.popup.set_quick(ModelRc::new(VecModel::from(quick)));
     }
 
     /// Starts the CLI for a run, stopping any run still going.
@@ -677,7 +691,7 @@ impl App {
         popup.set_generating(generating);
         popup.set_failed(state.phase == Phase::Failed);
         let error = state.error.as_ref();
-        popup.set_error_text(error.map(|e| e.message.as_str()).unwrap_or_default().into());
+        popup.set_error_text(error.map(|e| tr(&e.message)).unwrap_or_default().into());
         popup.set_error_needs_settings(
             error.is_some_and(|e| matches!(e.kind, CliErrorKind::NotFound | CliErrorKind::Unsupported)),
         );
@@ -685,9 +699,9 @@ impl App {
         let enter_copies = session.action().info().enter_copies;
         let can_copy = !generating && !popup.get_result().trim().is_empty();
         let hints: Vec<Hint> = if enter_copies && can_copy {
-            vec![hint("⏎", "Copy"), hint("esc", "Close")]
+            vec![hint("⏎", &tr("Copy")), hint("esc", &tr("Close"))]
         } else {
-            vec![hint("esc", "Close")]
+            vec![hint("esc", &tr("Close"))]
         };
         popup.set_hints(ModelRc::new(VecModel::from(hints)));
         if self.last_phase.get() == Some(Phase::Generating) && state.phase == Phase::Ready {
@@ -726,8 +740,8 @@ impl App {
             return;
         }
         self.popup.set_kind("message".into());
-        self.popup.set_message_title(message.title.into());
-        self.popup.set_message_detail(message.detail.into());
+        self.popup.set_message_title(tr(message.title).into());
+        self.popup.set_message_detail(tr(&message.detail).into());
         self.popup.set_message_button(
             match message.button {
                 Message::Accessibility => "accessibility",
@@ -814,7 +828,7 @@ impl App {
             self.show_message(
                 PopupMessage {
                     title: "The hotkey is not available",
-                    detail: format!("Another app may be using {name}. Choose a different hotkey in Settings."),
+                    detail: tr_with("Another app may be using {}. Choose a different hotkey in Settings.", &name),
                     button: Message::Settings,
                 },
                 None,
@@ -827,9 +841,11 @@ impl App {
             let window = &self.settings_window;
             let settings = self.settings.borrow().clone();
             let hotkeys: Vec<SharedString> = HOTKEYS.iter().map(|h| hotkey_label(h).into()).collect();
-            let models: Vec<SharedString> = Model::ALL.iter().map(|m| m.label().into()).collect();
+            let models: Vec<SharedString> = Model::ALL.iter().map(|m| tr(m.label()).into()).collect();
+            let languages: Vec<SharedString> = Language::ALL.iter().map(|l| l.label().into()).collect();
             window.set_hotkey_labels(ModelRc::new(VecModel::from(hotkeys)));
             window.set_model_labels(ModelRc::new(VecModel::from(models)));
+            window.set_language_labels(ModelRc::new(VecModel::from(languages)));
             window.set_hook_running(self.hook_running.get());
             self.fill_settings_form(&settings);
             self.refresh_settings_form(None);
@@ -848,6 +864,7 @@ impl App {
         window.set_draft_model_index(index(settings.draft_model));
         window.set_explain_model_index(index(settings.explain_model));
         window.set_translate_model_index(index(settings.translate_model));
+        window.set_language_index(Language::ALL.iter().position(|l| *l == settings.language).unwrap_or(0) as i32);
         window.set_auto_bar(settings.auto_bar);
         window.set_primary_language(settings.primary_language.as_str().into());
         window.set_secondary_language(settings.secondary_language.as_str().into());
@@ -902,6 +919,7 @@ impl App {
             draft_model: model(window.get_draft_model_index()),
             explain_model: model(window.get_explain_model_index()),
             translate_model: model(window.get_translate_model_index()),
+            language: *Language::ALL.get(window.get_language_index() as usize).unwrap_or(&Language::English),
             cli_path: window.get_cli_path().trim().to_string(),
             primary_language: window.get_primary_language().trim().to_string(),
             secondary_language: window.get_secondary_language().trim().to_string(),
@@ -926,11 +944,11 @@ impl App {
         window.set_can_save(changed && missing.is_none());
         match (missing, status) {
             (Some(name), _) => {
-                window.set_status(format!("{name} is required.").into());
+                window.set_status(tr_with("{} is required.", &tr(name)).into());
                 window.set_status_kind("error".into());
             }
             (None, Some((text, kind))) => {
-                window.set_status(text.into());
+                window.set_status(tr(text).into());
                 window.set_status_kind(kind.into());
             }
             (None, None) => {
@@ -946,15 +964,39 @@ impl App {
         match settings::save_settings(&self.settings_path(), &next) {
             Ok(()) => {
                 *self.settings.borrow_mut() = next.clone();
+                self.apply_language(next.language);
                 self.fill_settings_form(&next);
                 self.refresh_settings_form(Some(("Saved", "saved")));
                 if next.hotkey != previous_hotkey {
                     self.apply_hotkey();
                 }
             }
-            Err(error) => self.refresh_settings_form(Some((&format!("Could not save: {error}"), "error"))),
+            Err(error) => {
+                self.refresh_settings_form(Some((&tr_with("Could not save: {}", &error.to_string()), "error")))
+            }
         }
     }
+
+    /// Switches the interface language everywhere, without a restart.
+    fn apply_language(&self, language: Language) {
+        i18n::set_language(language);
+        // Slint's own strings; this fails only without a catalog, and English is then the fallback.
+        let _ = slint::select_bundled_translation(language.key());
+        let titles = [tr("Settings…"), tr("Open Diagnostic Log"), version_text(), tr("Quit Fluent")];
+        for (item, title) in self.tray_items.borrow().iter().zip(titles) {
+            item.set_text(title);
+        }
+        let models: Vec<SharedString> = Model::ALL.iter().map(|m| tr(m.label()).into()).collect();
+        self.settings_window.set_model_labels(ModelRc::new(VecModel::from(models)));
+        if let Some(action) = self.session.borrow().as_ref().map(|s| s.action()) {
+            self.render_action_texts(action, &self.settings.borrow());
+            self.render_session();
+        }
+    }
+}
+
+fn version_text() -> String {
+    tr_with("Version {}", env!("CARGO_PKG_VERSION"))
 }
 
 fn hint(key: &str, label: &str) -> Hint {
