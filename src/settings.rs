@@ -1,3 +1,4 @@
+use crate::i18n::Language;
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::Path;
@@ -60,6 +61,7 @@ pub struct Settings {
     pub draft_model: Model,
     pub explain_model: Model,
     pub translate_model: Model,
+    pub language: Language,
     pub cli_path: String,
     pub primary_language: String,
     pub secondary_language: String,
@@ -83,6 +85,7 @@ pub fn defaults() -> Settings {
         draft_model: Model::Sonnet,
         explain_model: Model::Sonnet,
         translate_model: Model::Sonnet,
+        language: Language::English,
         cli_path: default_cli_path(cfg!(windows), &home),
         primary_language: "Vietnamese".into(),
         secondary_language: "English".into(),
@@ -111,6 +114,7 @@ pub fn parse_settings(raw: &Value, defaults: &Settings) -> Settings {
         draft_model: model("draftModel").or(shared).unwrap_or(defaults.draft_model),
         explain_model: model("explainModel").unwrap_or(defaults.explain_model),
         translate_model: model("translateModel").or(shared).unwrap_or(defaults.translate_model),
+        language: get("language").and_then(Value::as_str).and_then(Language::from_key).unwrap_or(defaults.language),
         cli_path: non_empty(get("cliPath")).unwrap_or_else(|| defaults.cli_path.clone()),
         primary_language: non_empty(get("primaryLanguage")).unwrap_or_else(|| defaults.primary_language.clone()),
         secondary_language: non_empty(get("secondaryLanguage")).unwrap_or_else(|| defaults.secondary_language.clone()),
@@ -141,6 +145,7 @@ pub fn save_settings(path: &Path, settings: &Settings) -> std::io::Result<()> {
         "draftModel": settings.draft_model.key(),
         "explainModel": settings.explain_model.key(),
         "translateModel": settings.translate_model.key(),
+        "language": settings.language.key(),
         "cliPath": settings.cli_path,
         "primaryLanguage": settings.primary_language,
         "secondaryLanguage": settings.secondary_language,
@@ -165,6 +170,7 @@ mod tests {
             draft_model: Model::Sonnet,
             explain_model: Model::Sonnet,
             translate_model: Model::Sonnet,
+            language: Language::English,
             cli_path: "/default/claude".into(),
             primary_language: "Vietnamese".into(),
             secondary_language: "English".into(),
@@ -186,6 +192,7 @@ mod tests {
                 "explainModel": "haiku",
                 "translateModel": "haiku",
                 "autoBar": false,
+                "language": "vi",
                 "primaryLanguage": "Japanese",
                 "hotkey": "Control+Alt+D"
             }),
@@ -195,6 +202,7 @@ mod tests {
         assert_eq!(parsed.explain_model, Model::Haiku);
         assert_eq!(parsed.translate_model, Model::Haiku);
         assert!(!parsed.auto_bar);
+        assert_eq!(parsed.language, Language::Vietnamese);
         assert_eq!(parsed.primary_language, "Japanese");
         assert_eq!(parsed.hotkey, "Control+Alt+D");
     }
@@ -237,6 +245,8 @@ mod tests {
     fn falls_back_to_defaults_for_invalid_values() {
         for raw in [
             json!({ "hotkey": "Control+Q" }),
+            json!({ "language": "fr" }),
+            json!({ "language": 1 }),
             json!({ "model": "gpt" }),
             json!({ "draftModel": "gpt" }),
             json!({ "explainModel": 5 }),
@@ -283,6 +293,7 @@ mod tests {
             draft_model: Model::Haiku,
             explain_model: Model::Haiku,
             translate_model: Model::Haiku,
+            language: Language::Vietnamese,
             ..defaults()
         };
         save_settings(&path, &saved).unwrap();
@@ -291,6 +302,7 @@ mod tests {
         assert_eq!(raw["draftModel"], "haiku");
         assert_eq!(raw["explainModel"], "haiku");
         assert_eq!(raw["translateModel"], "haiku");
+        assert_eq!(raw["language"], "vi");
         assert_eq!(raw["cliPath"], "/default/claude");
     }
 

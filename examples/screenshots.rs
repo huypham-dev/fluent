@@ -133,6 +133,10 @@ fn main() {
 
     // Icon bar
     let bar = Bar::new().unwrap();
+    // FLUENT_LANG=vi renders the strings from the Slint file in Vietnamese.
+    if let Ok(language) = std::env::var("FLUENT_LANG") {
+        slint::select_bundled_translation(&language).unwrap();
+    }
     bar.set_tip_above(false);
     bar.set_primary_language("Vietnamese".into());
     bar.show().unwrap();

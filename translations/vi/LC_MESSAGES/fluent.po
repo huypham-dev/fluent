@@ -1,0 +1,134 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: fluent\n"
+"Language: vi\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "AI"
+msgstr "AI"
+
+msgid "Also answers your follow-up questions."
+msgstr "Cũng trả lời các câu hỏi tiếp theo của bạn."
+
+msgid "Appears after you select text with the mouse."
+msgstr "Hiện sau khi bạn chọn văn bản bằng chuột."
+
+msgid "Claude CLI path"
+msgstr "Đường dẫn Claude CLI"
+
+msgid "Claude"
+msgstr "Claude"
+
+msgid "Close this popup (Esc)"
+msgstr "Đóng cửa sổ này (Esc)"
+
+msgid "Copied to clipboard"
+msgstr "Đã sao chép vào bộ nhớ tạm"
+
+msgid "Copied"
+msgstr "Đã chép"
+
+msgid "Copy"
+msgstr "Sao chép"
+
+msgid "Draft"
+msgstr "Soạn"
+
+msgid "Explain"
+msgstr "Giải thích"
+
+msgid "Fluent Settings"
+msgstr "Cài đặt Fluent"
+
+msgid "General"
+msgstr "Chung"
+
+msgid "Haiku may pick the wrong target language."
+msgstr "Haiku có thể chọn sai ngôn ngữ đích."
+
+msgid "Hotkey"
+msgstr "Phím tắt"
+
+msgid "Instructions"
+msgstr "Hướng dẫn"
+
+msgid "Interface language"
+msgstr "Ngôn ngữ giao diện"
+
+msgid "Languages"
+msgstr "Ngôn ngữ"
+
+msgid "Model"
+msgstr "Mô hình"
+
+msgid "Mouse monitoring is not running, so the icon bar only appears with the hotkey."
+msgstr "Chưa theo dõi được chuột nên thanh biểu tượng chỉ hiện khi dùng phím tắt."
+
+msgid "No result yet."
+msgstr "Chưa có kết quả."
+
+msgid "One per line, up to 4. A click sends the line as your instruction."
+msgstr "Mỗi dòng một nút, tối đa 4. Bấm vào sẽ gửi dòng đó làm chỉ dẫn của bạn."
+
+msgid "Open Settings"
+msgstr "Mở Cài đặt"
+
+msgid "Open System Settings"
+msgstr "Mở Cài đặt hệ thống"
+
+msgid "Primary language"
+msgstr "Ngôn ngữ chính"
+
+msgid "Prompt"
+msgstr "Lời nhắc"
+
+msgid "Quick buttons"
+msgstr "Nút nhanh"
+
+msgid "Reset to default"
+msgstr "Đặt lại mặc định"
+
+msgid "Resize window"
+msgstr "Đổi kích thước cửa sổ"
+
+msgid "Retry"
+msgstr "Thử lại"
+
+msgid "Save"
+msgstr "Lưu"
+
+msgid "Secondary language"
+msgstr "Ngôn ngữ phụ"
+
+msgid "Selection"
+msgstr "Vùng chọn"
+
+msgid "Show icon bar automatically"
+msgstr "Tự động hiện thanh biểu tượng"
+
+msgid "Shows the icon bar for selected text."
+msgstr "Hiện thanh biểu tượng cho văn bản đã chọn."
+
+msgid "Text in your primary language is translated into this one."
+msgstr "Văn bản bằng ngôn ngữ chính sẽ được dịch sang ngôn ngữ này."
+
+msgid "The language of Fluent's own menus and windows."
+msgstr "Ngôn ngữ của menu và cửa sổ trong Fluent."
+
+msgid "Translate"
+msgstr "Dịch"
+
+msgid "Used for explanations and translations."
+msgstr "Dùng cho phần giải thích và bản dịch."
+
+msgid "Writes and rewrites your replies."
+msgstr "Viết và viết lại các câu trả lời của bạn."
+
+msgid "Writing…"
+msgstr "Đang viết…"
+
+msgid "{{primary}} and {{secondary}} become your languages. Fluent always adds its own safety rules."
+msgstr "{{primary}} và {{secondary}} sẽ trở thành các ngôn ngữ của bạn. Fluent luôn thêm các quy tắc an toàn của riêng nó."

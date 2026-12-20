@@ -231,19 +231,24 @@ component Field inherits Rectangle {
         border-color: edit.has-focus ? Theme.accent-soft : transparent;
         animate border-color { duration: 120ms; }
     }
-    edit := TextInput {
+    // Clips long text to the field instead of letting it spill past the border.
+    Rectangle {
         x: 10px;
         width: parent.width - 20px;
-        height: parent.height;
-        vertical-alignment: center;
-        single-line: true;
-        text <=> root.text;
-        font-size: root.font-size;
-        color: Theme.text;
-        selection-background-color: Theme.accent-soft;
-        selection-foreground-color: Theme.text;
-        edited => {
-            root.edited(self.text);
+        clip: true;
+        edit := TextInput {
+            width: parent.width;
+            height: parent.height;
+            vertical-alignment: center;
+            single-line: true;
+            text <=> root.text;
+            font-size: root.font-size;
+            color: Theme.text;
+            selection-background-color: Theme.accent-soft;
+            selection-foreground-color: Theme.text;
+            edited => {
+                root.edited(self.text);
+            }
         }
     }
 }
@@ -289,7 +294,7 @@ export component Bar inherits Window {
     property <bool> tip-dismissed;
 
     pure function label(action: string) -> string {
-        return action == "explain" ? "Explain" : action == "translate" ? "Translate" : "Draft";
+        return action == "explain" ? @tr("Explain") : action == "translate" ? @tr("Translate") : @tr("Draft");
     }
 
     pure function tip(action: string, language: string) -> string {
@@ -508,7 +513,7 @@ export component Popup inherits Window {
             { d: "sw", x: 0, y: 1, w: 0, h: 0 }, { d: "se", x: 1, y: 1, w: 0, h: 0 },
         ]: TouchArea {
             accessible-role: button;
-            accessible-label: "Resize window";
+            accessible-label: @tr("Resize window");
             property <length> edge: 8px;
             x: g.w == 1 ? 12px : g.x == 0 ? 0px : root.width - self.width;
             y: g.h == 1 ? 12px : g.y == 0 ? 0px : root.height - self.height;
@@ -620,7 +625,7 @@ export component Popup inherits Window {
                             opacity: 0.25 + 0.75 * abs(sin(animation-tick() * 180deg / 1s));
                         }
                         Text {
-                            text: root.copied ? "Copied to clipboard" : "Writing…";
+                            text: root.copied ? @tr("Copied to clipboard") : @tr("Writing…");
                             vertical-alignment: center;
                             font-size: 12px;
                             color: root.copied ? Theme.success : Theme.muted;
@@ -628,7 +633,7 @@ export component Popup inherits Window {
                     }
                     session-close := PlainButton {
                         icon: "close";
-                        tooltip: "Close this popup (Esc)";
+                        tooltip: @tr("Close this popup (Esc)");
                         width: 24px;
                         height: 24px;
                         border-width: 0;
@@ -783,7 +788,7 @@ export component Popup inherits Window {
                     if root.result == "" && root.earlier.length == 0 && root.failed: Text {
                         x: result-scroll.x;
                         y: result-scroll.y;
-                        text: "No result yet.";
+                        text: @tr("No result yet.");
                         font-size: 14px;
                         color: Theme.muted;
                     }
@@ -815,7 +820,7 @@ export component Popup inherits Window {
                     }
                     PlainButton {
                         y: 7px;
-                        text: root.error-needs-settings ? "Open Settings" : "Retry";
+                        text: root.error-needs-settings ? @tr("Open Settings") : @tr("Retry");
                         fg: Theme.error;
                         clicked => {
                             if (root.error-needs-settings) {
@@ -894,6 +899,9 @@ export component Popup inherits Window {
                     }
                     Rectangle {
                         horizontal-stretch: 1;
+                        min-width: 0;
+                        // Keeps long text inside the field.
+                        clip: true;
                         input := TextInput {
                             width: parent.width;
                             height: parent.height;
@@ -959,7 +967,7 @@ export component Popup inherits Window {
                     done: root.copied;
                     enabled: root.can-copy;
                     icon: root.copied ? "check" : "copy";
-                    text: root.copied ? "Copied" : "Copy";
+                    text: root.copied ? @tr("Copied") : @tr("Copy");
                     clicked => {
                         root.copy();
                     }
@@ -985,7 +993,7 @@ export component Popup inherits Window {
                 width: 24px;
                 height: 24px;
                 icon: "close";
-                tooltip: "Close this popup (Esc)";
+                tooltip: @tr("Close this popup (Esc)");
                 border-width: 0;
                 fg: Theme.muted;
                 clicked => {
@@ -1030,7 +1038,7 @@ export component Popup inherits Window {
                     alignment: center;
                     PlainButton {
                         primary: true;
-                        text: root.message-button == "accessibility" ? "Open System Settings" : "Open Settings";
+                        text: root.message-button == "accessibility" ? @tr("Open System Settings") : @tr("Open Settings");
                         clicked => {
                             if (root.message-button == "accessibility") {
                                 root.open-accessibility();
@@ -1045,7 +1053,7 @@ export component Popup inherits Window {
 
         // Drawn last, so the card's content never covers it.
         Tooltip {
-            text: "Close this popup (Esc)";
+            text: @tr("Close this popup (Esc)");
             shown: root.close-tip && root.shown;
             target-x: root.close-x - stage.absolute-position.x;
             target-y: root.close-y - stage.absolute-position.y;
@@ -1223,10 +1231,10 @@ component ActionText inherits Section {
     in-out property <string> quick <=> quick-area.text;
     callback changed();
     callback reset();
-    heading: "Instructions";
+    heading: @tr("Instructions");
     Stack {
-        label: "Prompt";
-        help: "{primary} and {secondary} become your languages. Fluent always adds its own safety rules.";
+        label: @tr("Prompt");
+        help: @tr("{{primary}} and {{secondary}} become your languages. Fluent always adds its own safety rules.");
         prompt-area := TextArea {
             height: 128px;
             edited => {
@@ -1236,8 +1244,8 @@ component ActionText inherits Section {
     }
     Divider { }
     Stack {
-        label: "Quick buttons";
-        help: "One per line, up to 4. A click sends the line as your instruction.";
+        label: @tr("Quick buttons");
+        help: @tr("One per line, up to 4. A click sends the line as your instruction.");
         quick-area := TextArea {
             height: 84px;
             edited => {
@@ -1247,7 +1255,7 @@ component ActionText inherits Section {
         HorizontalLayout {
             alignment: end;
             PlainButton {
-                text: "Reset to default";
+                text: @tr("Reset to default");
                 clicked => {
                     root.reset();
                 }
@@ -1260,9 +1268,11 @@ export component SettingsWindow inherits Window {
     default-font-family: "Be Vietnam Pro";
     in property <[string]> hotkey-labels;
     in property <[string]> model-labels;
+    in property <[string]> language-labels;
     in property <bool> hook-running: true;
 
     in-out property <int> hotkey-index;
+    in-out property <int> language-index;
     in-out property <int> draft-model-index;
     in-out property <int> explain-model-index;
     in-out property <int> translate-model-index;
@@ -1290,7 +1300,7 @@ export component SettingsWindow inherits Window {
     // 0 is Draft, 1 Explain, 2 Translate.
     callback reset(int);
 
-    title: "Fluent Settings";
+    title: @tr("Fluent Settings");
     always-on-top: true;
     width: 500px;
     height: 680px;
@@ -1302,7 +1312,7 @@ export component SettingsWindow inherits Window {
             padding-left: 16px;
             padding-right: 16px;
             spacing: 4px;
-            for label[index] in ["General", "Draft", "Explain", "Translate"]: Tab {
+            for label[index] in [@tr("General"), @tr("Draft"), @tr("Explain"), @tr("Translate")]: Tab {
                 text: label;
                 selected: root.tab == index;
                 clicked => {
@@ -1330,7 +1340,7 @@ export component SettingsWindow inherits Window {
                         }
                         Text {
                             horizontal-stretch: 1;
-                            text: "Mouse monitoring is not running, so the icon bar only appears with the hotkey.";
+                            text: @tr("Mouse monitoring is not running, so the icon bar only appears with the hotkey.");
                             wrap: word-wrap;
                             font-size: 12px;
                             color: Theme.error;
@@ -1340,10 +1350,10 @@ export component SettingsWindow inherits Window {
                 if root.tab == 0: VerticalLayout {
                     spacing: 16px;
                     Section {
-                        heading: "Selection";
+                        heading: @tr("Selection");
                         Row {
-                            label: "Hotkey";
-                            help: "Shows the icon bar for selected text.";
+                            label: @tr("Hotkey");
+                            help: @tr("Shows the icon bar for selected text.");
                             ComboBox {
                                 height: 30px;
                                 model: root.hotkey-labels;
@@ -1355,8 +1365,8 @@ export component SettingsWindow inherits Window {
                         }
                         Divider { }
                         Row {
-                            label: "Show icon bar automatically";
-                            help: "Appears after you select text with the mouse.";
+                            label: @tr("Show icon bar automatically");
+                            help: @tr("Appears after you select text with the mouse.");
                             // Stays at its own width, against the right edge of the control column.
                             HorizontalLayout {
                                 alignment: end;
@@ -1370,10 +1380,23 @@ export component SettingsWindow inherits Window {
                         }
                     }
                     Section {
-                        heading: "Languages";
+                        heading: @tr("Languages");
                         Row {
-                            label: "Primary language";
-                            help: "Used for explanations and translations.";
+                            label: @tr("Interface language");
+                            help: @tr("The language of Fluent's own menus and windows.");
+                            ComboBox {
+                                height: 30px;
+                                model: root.language-labels;
+                                current-index <=> root.language-index;
+                                selected => {
+                                    root.changed();
+                                }
+                            }
+                        }
+                        Divider { }
+                        Row {
+                            label: @tr("Primary language");
+                            help: @tr("Used for explanations and translations.");
                             Field {
                                 text <=> root.primary-language;
                                 edited => {
@@ -1383,8 +1406,8 @@ export component SettingsWindow inherits Window {
                         }
                         Divider { }
                         Row {
-                            label: "Secondary language";
-                            help: "Text in your primary language is translated into this one.";
+                            label: @tr("Secondary language");
+                            help: @tr("Text in your primary language is translated into this one.");
                             Field {
                                 text <=> root.secondary-language;
                                 edited => {
@@ -1394,7 +1417,7 @@ export component SettingsWindow inherits Window {
                         }
                     }
                     Section {
-                        heading: "Claude";
+                        heading: @tr("Claude");
                         // Stacked, so a long path fits; padded like a Row.
                         VerticalLayout {
                             padding-left: 12px;
@@ -1404,7 +1427,7 @@ export component SettingsWindow inherits Window {
                             spacing: 6px;
                             alignment: start;
                             Text {
-                                text: "Claude CLI path";
+                                text: @tr("Claude CLI path");
                                 font-size: 13px;
                                 font-weight: 500;
                                 color: Theme.text;
@@ -1422,10 +1445,10 @@ export component SettingsWindow inherits Window {
                 if root.tab == 1: VerticalLayout {
                     spacing: 16px;
                     Section {
-                        heading: "AI";
+                        heading: @tr("AI");
                         Row {
-                            label: "Model";
-                            help: "Writes and rewrites your replies.";
+                            label: @tr("Model");
+                            help: @tr("Writes and rewrites your replies.");
                             ComboBox {
                                 height: 30px;
                                 model: root.model-labels;
@@ -1450,10 +1473,10 @@ export component SettingsWindow inherits Window {
                 if root.tab == 2: VerticalLayout {
                     spacing: 16px;
                     Section {
-                        heading: "AI";
+                        heading: @tr("AI");
                         Row {
-                            label: "Model";
-                            help: "Also answers your follow-up questions.";
+                            label: @tr("Model");
+                            help: @tr("Also answers your follow-up questions.");
                             ComboBox {
                                 height: 30px;
                                 model: root.model-labels;
@@ -1478,10 +1501,10 @@ export component SettingsWindow inherits Window {
                 if root.tab == 3: VerticalLayout {
                     spacing: 16px;
                     Section {
-                        heading: "AI";
+                        heading: @tr("AI");
                         Row {
-                            label: "Model";
-                            help: "Haiku may pick the wrong target language.";
+                            label: @tr("Model");
+                            help: @tr("Haiku may pick the wrong target language.");
                             ComboBox {
                                 height: 30px;
                                 model: root.model-labels;
@@ -1529,7 +1552,7 @@ export component SettingsWindow inherits Window {
             PlainButton {
                 primary: true;
                 min-width: 72px;
-                text: "Save";
+                text: @tr("Save");
                 enabled: root.can-save;
                 clicked => {
                     root.save();
