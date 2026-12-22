@@ -16,9 +16,9 @@ mod selection_detector;
 mod session;
 mod settings;
 mod store;
-mod vocab;
 #[cfg(test)]
 mod ui_tests;
+mod vocab;
 
 slint::include_modules!();
 

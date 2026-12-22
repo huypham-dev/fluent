@@ -103,7 +103,10 @@ const VIETNAMESE: &[(&str, &str)] = &[
     ("The Claude CLI exited with status {}.", "Claude CLI đã thoát với mã {}."),
     ("The Claude CLI stopped before finishing.", "Claude CLI dừng trước khi hoàn tất."),
     ("No response for {} seconds.", "Không có phản hồi trong {} giây."),
-    ("Inbox API URL must start with https:// or http://.", "URL API của hộp thư phải bắt đầu bằng https:// hoặc http://."),
+    (
+        "Inbox API URL must start with https:// or http://.",
+        "URL API của hộp thư phải bắt đầu bằng https:// hoặc http://.",
+    ),
     ("Set the Inbox API URL in Settings first.", "Hãy nhập URL API của hộp thư trong Cài đặt trước."),
     ("{} Your entry is kept; try again.", "{} Mục của bạn vẫn được giữ, hãy thử lại."),
 ];
