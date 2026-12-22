@@ -132,3 +132,54 @@ msgstr "Đang viết…"
 
 msgid "{{primary}} and {{secondary}} become your languages. Fluent always adds its own safety rules."
 msgstr "{{primary}} và {{secondary}} sẽ trở thành các ngôn ngữ của bạn. Fluent luôn thêm các quy tắc an toàn của riêng nó."
+
+msgid "Add to vocabulary"
+msgstr "Thêm vào từ vựng"
+
+msgid "Added to inbox"
+msgstr "Đã thêm vào hộp thư"
+
+msgid "Phrase *"
+msgstr "Cụm từ *"
+
+msgid "Meaning *"
+msgstr "Nghĩa *"
+
+msgid "Example"
+msgstr "Ví dụ"
+
+msgid "Example ({})"
+msgstr "Ví dụ ({})"
+
+msgid "Suggesting…"
+msgstr "Đang gợi ý…"
+
+msgid "Saving…"
+msgstr "Đang lưu…"
+
+msgid "Cancel"
+msgstr "Hủy"
+
+msgid "Add"
+msgstr "Thêm"
+
+msgid "Added"
+msgstr "Đã thêm"
+
+msgid "Adding…"
+msgstr "Đang thêm…"
+
+msgid "Close"
+msgstr "Đóng"
+
+msgid "Vocabulary"
+msgstr "Từ vựng"
+
+msgid "Show Add to vocabulary"
+msgstr "Hiện nút Thêm vào từ vựng"
+
+msgid "Adds an icon to the icon bar that saves the selected word to your inbox."
+msgstr "Thêm một biểu tượng vào thanh biểu tượng để lưu từ đã chọn vào hộp thư của bạn."
+
+msgid "Inbox API URL"
+msgstr "URL API của hộp thư"

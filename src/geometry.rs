@@ -28,6 +28,11 @@ impl Rect {
 
 /// The visible bar strip.
 pub const BAR_SIZE: Size = Size { width: 132.0, height: 40.0 };
+/// The strip's width for a number of icons; the first three give `BAR_SIZE` and each extra
+/// icon adds its own 40, as in the Bar window in app.slint.
+pub fn bar_width(icons: usize) -> f64 {
+    12.0 + 40.0 * icons as f64
+}
 /// Transparent room in the bar window where an action's tooltip shows.
 pub const BAR_TOOLTIP_ROOM: f64 = 28.0;
 /// Wider than the strip, so a tooltip sentence fits.
@@ -79,10 +84,10 @@ pub fn bar_placement(pointer: Point, work_area: Rect) -> BarPlacement {
 
 /// The visible strip inside the bar window's frame, in the frame's own units (points on macOS,
 /// pixels on Windows). Only the strip counts as the bar for clicks.
-pub fn bar_strip(frame: Rect, tooltip_above: bool) -> Rect {
+pub fn bar_strip(frame: Rect, tooltip_above: bool, icons: usize) -> Rect {
     let height = frame.height * BAR_SIZE.height / BAR_WINDOW.height;
     let y = if tooltip_above { frame.y + frame.height - height } else { frame.y };
-    let width = frame.width * BAR_SIZE.width / BAR_WINDOW.width;
+    let width = frame.width * bar_width(icons) / BAR_WINDOW.width;
     let x = frame.x + (frame.width - width) / 2.0;
     Rect { x, y, width, height }
 }
@@ -184,18 +189,18 @@ mod tests {
 
     fn strip_of(placed: &BarPlacement) -> Rect {
         let frame = Rect { x: placed.window.x, y: placed.window.y, width: BAR_WINDOW.width, height: BAR_WINDOW.height };
-        bar_strip(frame, placed.tooltip_above)
+        bar_strip(frame, placed.tooltip_above, 3)
     }
 
     #[test]
     fn the_strip_excludes_the_tooltip_room() {
         let frame = Rect { x: 100.0, y: 200.0, width: 220.0, height: 68.0 };
-        let above = bar_strip(frame, true);
+        let above = bar_strip(frame, true, 3);
         assert_eq!(above, Rect { x: 144.0, y: 228.0, width: 132.0, height: 40.0 });
         assert!(!above.contains(p(150.0, 210.0)));
         // The room beside the strip is not the bar either.
         assert!(!above.contains(p(110.0, 240.0)));
-        let below = bar_strip(frame, false);
+        let below = bar_strip(frame, false, 3);
         assert_eq!(below, Rect { x: 144.0, y: 200.0, width: 132.0, height: 40.0 });
         assert!(!below.contains(p(150.0, 255.0)));
     }
@@ -204,7 +209,7 @@ mod tests {
     fn the_strip_scales_with_a_frame_in_pixels() {
         // Windows reports the frame in physical pixels; at 150% the room is 42px.
         let frame = Rect { x: 0.0, y: 0.0, width: 330.0, height: 102.0 };
-        assert_eq!(bar_strip(frame, true), Rect { x: 66.0, y: 42.0, width: 198.0, height: 60.0 });
+        assert_eq!(bar_strip(frame, true, 3), Rect { x: 66.0, y: 42.0, width: 198.0, height: 60.0 });
     }
 
     #[test]

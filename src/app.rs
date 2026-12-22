@@ -13,6 +13,7 @@ use crate::selection_detector::{MouseInfo, SelectionDetector};
 use crate::session::{ActionSession, Phase, Run, SessionConfig};
 use crate::settings::{self, Custom, HOTKEYS, Model, Settings};
 use crate::store::log_event;
+use crate::vocab::{self, Entry, Suggestion};
 use crate::{Bar, ChatMessage, Hint, Popup, SettingsWindow};
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
@@ -40,7 +41,15 @@ const REFOCUS_SETTLE: Duration = Duration::from_millis(80);
 const COPY_RESEND: Duration = Duration::from_millis(150);
 const REFOCUSED_COPY_TIMEOUT: Duration = Duration::from_millis(1000);
 const CLI_INACTIVITY: Duration = Duration::from_secs(30);
+const VOCAB_SAVED_CLOSE_DELAY: Duration = Duration::from_millis(900);
 const IS_MAC: bool = cfg!(target_os = "macos");
+
+/// What a click on the icon bar asks for once the selection is copied.
+#[derive(Clone, Copy)]
+enum Target {
+    Action(ActionId),
+    Vocab,
+}
 
 #[derive(Clone)]
 enum Message {
@@ -74,6 +83,13 @@ pub struct App {
     settings_open: Cell<bool>,
     bar_timer: Timer,
     session: RefCell<Option<ActionSession>>,
+    /// The Add to vocabulary form is open in the popup.
+    vocab_open: Cell<bool>,
+    vocab_saving: Cell<bool>,
+    vocab_saved: Cell<bool>,
+    vocab_cli: RefCell<Option<CliRun>>,
+    /// How many icons the bar shows now, to find its strip.
+    bar_icons: Cell<usize>,
     /// Counts sessions, so a delayed close only closes the session it was meant for.
     session_number: Cell<u64>,
     cli: RefCell<Option<CliRun>>,
@@ -143,6 +159,11 @@ impl App {
             settings_open: Cell::new(false),
             bar_timer: Timer::default(),
             session: RefCell::new(None),
+            vocab_open: Cell::new(false),
+            vocab_saving: Cell::new(false),
+            vocab_saved: Cell::new(false),
+            vocab_cli: RefCell::new(None),
+            bar_icons: Cell::new(3),
             session_number: Cell::new(0),
             cli: RefCell::new(None),
             last_phase: Cell::new(None),
@@ -164,6 +185,7 @@ impl App {
             permission_timer: Timer::default(),
         });
         app.popup.set_version(concat!("v", env!("CARGO_PKG_VERSION")).into());
+        app.settings_window.set_version(concat!("v", env!("CARGO_PKG_VERSION")).into());
         APP.with(|cell| {
             let _ = cell.set(app.clone());
         });
@@ -263,9 +285,11 @@ impl App {
     }
 
     fn wire_callbacks(self: &Rc<Self>) {
-        self.bar.on_run(|action| {
-            if let Some(action) = ActionId::from_key(&action) {
-                with_app(|app| app.run_action(action));
+        self.bar.on_run(|key| {
+            let target =
+                if key == "vocab" { Some(Target::Vocab) } else { ActionId::from_key(&key).map(Target::Action) };
+            if let Some(target) = target {
+                with_app(|app| app.run_action(target));
             }
         });
 
@@ -291,6 +315,13 @@ impl App {
                 }
             })
         });
+        popup.on_vocab_edited(|| {
+            with_app(|app| {
+                app.popup.set_vocab_error(SharedString::new());
+                app.refresh_vocab();
+            })
+        });
+        popup.on_vocab_save(|| with_app(|app| app.save_vocab()));
         popup.on_open_settings(|| with_app(|app| app.open_settings()));
         popup.on_open_accessibility(platform::open_accessibility_settings);
         popup.on_start_drag(|| {
@@ -424,6 +455,12 @@ impl App {
         }
         let display = platform::display_at(pointer);
         let placed = bar_placement(display.to_logical(pointer), display.logical_work_area());
+        let mut icons: Vec<SharedString> = vec!["draft".into(), "explain".into(), "translate".into()];
+        if self.settings.borrow().vocab_enabled {
+            icons.push("vocab".into());
+        }
+        self.bar_icons.set(icons.len());
+        self.bar.set_actions(ModelRc::new(VecModel::from(icons)));
         self.bar.set_tip_above(placed.tooltip_above);
         self.bar.set_primary_language(self.settings.borrow().primary_language.as_str().into());
         self.bar.window().set_position(platform::window_position(display.to_screen(placed.window), &display));
@@ -438,7 +475,8 @@ impl App {
     /// Only the visible strip counts: a click in the transparent tooltip room is a click elsewhere.
     fn is_inside_bar(&self, point: Point) -> bool {
         self.bar_visible.get()
-            && bar_strip(platform::window_frame(self.bar.window()), self.bar.get_tip_above()).contains(point)
+            && bar_strip(platform::window_frame(self.bar.window()), self.bar.get_tip_above(), self.bar_icons.get())
+                .contains(point)
     }
 
     fn hide_bar(&self) {
@@ -507,10 +545,19 @@ impl App {
 
     // MARK: Running an action
 
-    fn run_action(self: &Rc<Self>, action: ActionId) {
-        self.log("action-clicked", &[("action", action.key().into())]);
+    /// A session or the vocabulary form is open, which a message must not replace.
+    fn popup_busy(&self) -> bool {
+        self.popup_open.get() && (self.session.borrow().is_some() || self.vocab_open.get())
+    }
+
+    fn run_action(self: &Rc<Self>, target: Target) {
+        let key = match target {
+            Target::Action(action) => action.key(),
+            Target::Vocab => "vocab",
+        };
+        self.log("action-clicked", &[("action", key.into())]);
         self.hide_bar();
-        if self.popup_open.get() && self.session.borrow().is_some() {
+        if self.popup_busy() {
             self.focus_popup();
             return;
         }
@@ -564,7 +611,10 @@ impl App {
                         ],
                     );
                     match capture {
-                        Capture::Text(text) => app.start_session(action, text),
+                        Capture::Text(text) => match target {
+                            Target::Action(action) => app.start_session(action, text),
+                            Target::Vocab => app.start_vocab(&text),
+                        },
                         Capture::NoText => app.show_message(
                             PopupMessage {
                                 title: "The selection cannot be read",
@@ -733,10 +783,153 @@ impl App {
         });
     }
 
+    // MARK: Add to vocabulary
+
+    fn start_vocab(self: &Rc<Self>, selected_text: &str) {
+        let settings = self.settings.borrow().clone();
+        let phrase = vocab::phrase_from_selection(selected_text);
+        self.session_number.set(self.session_number.get() + 1);
+        // A session still open behind the form must not keep generating or take its input.
+        self.session.borrow_mut().take();
+        if let Some(cli) = self.cli.borrow_mut().take() {
+            cli.cancel();
+        }
+        self.vocab_open.set(true);
+        self.vocab_saving.set(false);
+        self.vocab_saved.set(false);
+        let popup = &self.popup;
+        popup.set_kind("vocab".into());
+        popup.set_vocab_phrase(phrase.as_str().into());
+        popup.set_vocab_meaning(SharedString::new());
+        popup.set_vocab_example(SharedString::new());
+        popup.set_vocab_example_vi(SharedString::new());
+        popup.set_vocab_language(settings.primary_language.as_str().into());
+        popup.set_vocab_suggesting(true);
+        popup.set_vocab_error(SharedString::new());
+        self.refresh_vocab();
+        self.open_popup(self.selection_point.get());
+        popup.invoke_focus_vocab();
+
+        let number = self.session_number.get();
+        let options = CliOptions {
+            executable: settings.cli_path,
+            prefix_args: Vec::new(),
+            model: Model::Haiku.key().into(),
+            system: vocab::suggestion_system_prompt(&settings.primary_language),
+            prompt: crate::prompt::user_prompt(&phrase, None),
+            cwd: self.data_dir.clone(),
+            inactivity: CLI_INACTIVITY,
+        };
+        let mut reply = String::new();
+        let cli = run_cli(options, move |event| match event {
+            CliEvent::Text(text) => reply.push_str(&text),
+            CliEvent::Done(result) => {
+                let outcome = match result {
+                    Ok(()) => vocab::parse_suggestion(&reply).ok_or_else(|| "unreadable reply".to_string()),
+                    Err(error) => Err(error.message),
+                };
+                post(move |app| app.on_vocab_suggestion(number, outcome));
+            }
+        });
+        if let Some(previous) = self.vocab_cli.borrow_mut().replace(cli) {
+            previous.cancel();
+        }
+    }
+
+    /// Fills only the fields the user has not typed into while waiting.
+    fn on_vocab_suggestion(&self, number: u64, outcome: Result<Suggestion, String>) {
+        if self.session_number.get() != number || !self.vocab_open.get() {
+            return;
+        }
+        self.vocab_cli.borrow_mut().take();
+        let popup = &self.popup;
+        popup.set_vocab_suggesting(false);
+        match outcome {
+            Ok(suggestion) => {
+                let fill = |current: SharedString, value: &str, set: &dyn Fn(SharedString)| {
+                    if current.trim().is_empty() {
+                        set(value.into());
+                    }
+                };
+                fill(popup.get_vocab_meaning(), &suggestion.meaning, &|v| popup.set_vocab_meaning(v));
+                fill(popup.get_vocab_example(), &suggestion.example, &|v| popup.set_vocab_example(v));
+                fill(popup.get_vocab_example_vi(), &suggestion.example_vi, &|v| popup.set_vocab_example_vi(v));
+                self.log("vocab-suggested", &[]);
+            }
+            Err(error) => self.log("vocab-suggestion-failed", &[("error", error)]),
+        }
+        self.refresh_vocab();
+    }
+
+    fn vocab_entry(&self) -> Entry {
+        let popup = &self.popup;
+        Entry {
+            phrase: popup.get_vocab_phrase().to_string(),
+            meaning: popup.get_vocab_meaning().to_string(),
+            example: popup.get_vocab_example().to_string(),
+            example_vi: popup.get_vocab_example_vi().to_string(),
+        }
+    }
+
+    fn refresh_vocab(&self) {
+        let popup = &self.popup;
+        popup.set_vocab_saving(self.vocab_saving.get());
+        popup.set_vocab_saved(self.vocab_saved.get());
+        popup.set_vocab_can_save(self.vocab_entry().is_complete() && !self.vocab_saved.get());
+    }
+
+    fn save_vocab(&self) {
+        if !self.vocab_open.get() || self.vocab_saving.get() || self.vocab_saved.get() {
+            return;
+        }
+        let entry = self.vocab_entry();
+        if !entry.is_complete() {
+            return;
+        }
+        let url = self.settings.borrow().inbox_url.clone();
+        if url.is_empty() {
+            self.popup.set_vocab_error(tr("Set the Inbox API URL in Settings first.").into());
+            return;
+        }
+        self.vocab_saving.set(true);
+        self.popup.set_vocab_error(SharedString::new());
+        self.refresh_vocab();
+        let number = self.session_number.get();
+        thread::spawn(move || {
+            let result = vocab::post_entry(&url, &entry);
+            post(move |app| app.on_vocab_saved(number, result));
+        });
+    }
+
+    fn on_vocab_saved(&self, number: u64, result: Result<(), String>) {
+        if self.session_number.get() != number || !self.vocab_open.get() {
+            return;
+        }
+        self.vocab_saving.set(false);
+        match result {
+            Ok(()) => {
+                self.vocab_saved.set(true);
+                self.log("vocab-saved", &[]);
+                Timer::single_shot(VOCAB_SAVED_CLOSE_DELAY, move || {
+                    with_app(|app| {
+                        if app.session_number.get() == number && app.vocab_open.get() {
+                            app.close_popup();
+                        }
+                    })
+                });
+            }
+            Err(error) => {
+                self.log("vocab-save-failed", &[("error", error.clone())]);
+                self.popup.set_vocab_error(tr_with("{} Your entry is kept; try again.", &error).into());
+            }
+        }
+        self.refresh_vocab();
+    }
+
     // MARK: Popup
 
     fn show_message(&self, message: PopupMessage, anchor: Option<Point>) {
-        if self.popup_open.get() && self.session.borrow().is_some() {
+        if self.popup_busy() {
             return;
         }
         self.popup.set_kind("message".into());
@@ -757,6 +950,7 @@ impl App {
         platform::activate_self();
         let _ = self.popup.show();
         self.popup.window().with_winit_window(|window| window.focus_window());
+        allow_ime(self.popup.window());
     }
 
     /// Points the popup at the selection, or centers it without an arrow when there is none.
@@ -795,6 +989,10 @@ impl App {
         let _ = self.popup.hide();
         self.session.borrow_mut().take();
         if let Some(cli) = self.cli.borrow_mut().take() {
+            cli.cancel();
+        }
+        self.vocab_open.set(false);
+        if let Some(cli) = self.vocab_cli.borrow_mut().take() {
             cli.cancel();
         }
         self.copied.set(false);
@@ -855,6 +1053,7 @@ impl App {
         platform::configure_floating(self.settings_window.window());
         platform::activate_self();
         self.settings_window.window().with_winit_window(|window| window.focus_window());
+        allow_ime(self.settings_window.window());
     }
 
     fn fill_settings_form(&self, settings: &Settings) {
@@ -869,6 +1068,8 @@ impl App {
         window.set_primary_language(settings.primary_language.as_str().into());
         window.set_secondary_language(settings.secondary_language.as_str().into());
         window.set_cli_path(settings.cli_path.as_str().into());
+        window.set_vocab_enabled(settings.vocab_enabled);
+        window.set_inbox_url(settings.inbox_url.as_str().into());
         for action in ActionId::ALL {
             self.fill_action_text(action, &action.task(settings), &action.quick(settings));
         }
@@ -924,6 +1125,8 @@ impl App {
             primary_language: window.get_primary_language().trim().to_string(),
             secondary_language: window.get_secondary_language().trim().to_string(),
             auto_bar: window.get_auto_bar(),
+            vocab_enabled: window.get_vocab_enabled(),
+            inbox_url: window.get_inbox_url().trim().to_string(),
             custom: ActionId::ALL.map(|action| self.read_action_text(action)),
         }
     }
@@ -939,12 +1142,17 @@ impl App {
         .into_iter()
         .find(|(empty, _)| *empty)
         .map(|(_, name)| name);
+        let bad_url = !settings::is_inbox_url(&next.inbox_url);
         let changed = next != *self.settings.borrow();
         let window = &self.settings_window;
-        window.set_can_save(changed && missing.is_none());
+        window.set_can_save(changed && missing.is_none() && !bad_url);
         match (missing, status) {
             (Some(name), _) => {
                 window.set_status(tr_with("{} is required.", &tr(name)).into());
+                window.set_status_kind("error".into());
+            }
+            (None, _) if bad_url => {
+                window.set_status(tr("Inbox API URL must start with https:// or http://.").into());
                 window.set_status_kind("error".into());
             }
             (None, Some((text, kind))) => {
@@ -1011,6 +1219,15 @@ fn kind_name(text: bool) -> &'static str {
 /// Collapses line breaks and runs of spaces, for a one-line preview.
 fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Hiding a window destroys its native window, and the new one starts with input methods off.
+/// Slint only turns them on when a text field gains focus, and the field keeps its focus
+/// across a hide, so on Windows Vietnamese could not be typed after the first time.
+fn allow_ime(window: &slint::Window) {
+    if cfg!(windows) {
+        window.with_winit_window(|window| window.set_ime_allowed(true));
+    }
 }
 
 /// Types the space that winit loses when it ends a composition. See [`crate::ime`].

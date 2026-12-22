@@ -66,6 +66,10 @@ pub struct Settings {
     pub primary_language: String,
     pub secondary_language: String,
     pub auto_bar: bool,
+    /// Shows Add to vocabulary on the icon bar.
+    pub vocab_enabled: bool,
+    /// Where Add to vocabulary sends entries.
+    pub inbox_url: String,
     /// Indexed by `ActionId`.
     pub custom: [Custom; 3],
 }
@@ -90,6 +94,8 @@ pub fn defaults() -> Settings {
         primary_language: "Vietnamese".into(),
         secondary_language: "English".into(),
         auto_bar: true,
+        vocab_enabled: false,
+        inbox_url: String::new(),
         custom: Default::default(),
     }
 }
@@ -106,6 +112,11 @@ pub fn parse_settings(raw: &Value, defaults: &Settings) -> Settings {
     let model = |key: &str| get(key).and_then(Value::as_str).and_then(Model::from_key);
     // Older versions saved one "model", used by Draft reply and Translate.
     let shared = model("model");
+    let inbox_url = get("inboxUrl")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|url| is_inbox_url(url))
+        .map_or_else(|| defaults.inbox_url.clone(), str::to_string);
     Settings {
         hotkey: get("hotkey")
             .and_then(Value::as_str)
@@ -119,6 +130,9 @@ pub fn parse_settings(raw: &Value, defaults: &Settings) -> Settings {
         primary_language: non_empty(get("primaryLanguage")).unwrap_or_else(|| defaults.primary_language.clone()),
         secondary_language: non_empty(get("secondaryLanguage")).unwrap_or_else(|| defaults.secondary_language.clone()),
         auto_bar: get("autoBar").and_then(Value::as_bool).unwrap_or(defaults.auto_bar),
+        // Versions that had no checkbox showed the action as soon as an inbox URL was set.
+        vocab_enabled: get("vocabEnabled").and_then(Value::as_bool).unwrap_or(!inbox_url.is_empty()),
+        inbox_url,
         custom: CUSTOM_KEYS.map(|(prompt, quick)| Custom {
             prompt: non_empty(get(prompt)).unwrap_or_default(),
             quick: get(quick)
@@ -126,6 +140,11 @@ pub fn parse_settings(raw: &Value, defaults: &Settings) -> Settings {
                 .map_or_else(Vec::new, |list| clean_quick(list.iter().filter_map(Value::as_str))),
         }),
     }
+}
+
+/// An empty value is allowed, anything else must be an http(s) address.
+pub fn is_inbox_url(url: &str) -> bool {
+    url.is_empty() || url.starts_with("https://") || url.starts_with("http://")
 }
 
 pub fn load_settings(path: &Path, defaults: &Settings) -> Settings {
@@ -150,6 +169,8 @@ pub fn save_settings(path: &Path, settings: &Settings) -> std::io::Result<()> {
         "primaryLanguage": settings.primary_language,
         "secondaryLanguage": settings.secondary_language,
         "autoBar": settings.auto_bar,
+        "vocabEnabled": settings.vocab_enabled,
+        "inboxUrl": settings.inbox_url,
     });
     for ((prompt, quick), custom) in CUSTOM_KEYS.into_iter().zip(&settings.custom) {
         value[prompt] = json!(custom.prompt);
@@ -175,8 +196,35 @@ mod tests {
             primary_language: "Vietnamese".into(),
             secondary_language: "English".into(),
             auto_bar: true,
+            vocab_enabled: false,
+            inbox_url: String::new(),
             custom: Default::default(),
         }
+    }
+
+    #[test]
+    fn keeps_and_saves_the_vocabulary_settings() {
+        let url = "https://abc.mockapi.io/api/v1/inbox";
+        let parsed = parse_settings(&json!({ "inboxUrl": format!(" {url} "), "vocabEnabled": false }), &defaults());
+        assert_eq!((parsed.inbox_url.as_str(), parsed.vocab_enabled), (url, false));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        save_settings(&path, &Settings { inbox_url: url.into(), vocab_enabled: true, ..defaults() }).unwrap();
+        let loaded = load_settings(&path, &defaults());
+        assert_eq!((loaded.inbox_url.as_str(), loaded.vocab_enabled), (url, true));
+    }
+
+    #[test]
+    fn shows_vocabulary_for_an_inbox_url_saved_before_the_checkbox() {
+        let url = "https://abc.mockapi.io/api/v1/inbox";
+        assert!(parse_settings(&json!({ "inboxUrl": url }), &defaults()).vocab_enabled);
+        assert!(!parse_settings(&json!({}), &defaults()).vocab_enabled);
+    }
+
+    #[test]
+    fn ignores_an_inbox_url_that_is_not_http() {
+        assert_eq!(parse_settings(&json!({ "inboxUrl": "ftp://x" }), &defaults()).inbox_url, "");
+        assert_eq!(parse_settings(&json!({ "inboxUrl": 3 }), &defaults()).inbox_url, "");
     }
 
     #[test]

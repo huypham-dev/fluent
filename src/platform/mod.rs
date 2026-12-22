@@ -12,6 +12,8 @@ pub use macos::*;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
+mod raw_keys;
+#[cfg(windows)]
 pub use windows::*;
 
 pub enum HookEvent {
