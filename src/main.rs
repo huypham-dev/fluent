@@ -18,6 +18,7 @@ mod settings;
 mod store;
 #[cfg(test)]
 mod ui_tests;
+mod vocab;
 
 slint::include_modules!();
 

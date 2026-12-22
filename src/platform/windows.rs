@@ -1,7 +1,7 @@
-//! Windows: low-level hooks, the copy shortcut, the clipboard, monitors and files.
+//! Windows: the mouse hook, key listening, the copy shortcut, the clipboard, monitors and files.
 //! Screen units here are physical pixels; the process is per-monitor DPI aware.
 
-use super::{Display, HookEvent};
+use super::{Display, HookEvent, raw_keys};
 use crate::capture::ClipboardPort;
 use crate::geometry::{Point, Rect};
 use crate::held_keys::HeldKeys;
@@ -24,7 +24,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 const OWN_EVENT: usize = 0x464c_5545;
 
 struct HookState {
-    held: Arc<HeldKeys>,
     on_event: Box<dyn Fn(HookEvent) + Send + Sync>,
     clicks: Mutex<ClickCounter>,
 }
@@ -60,7 +59,8 @@ impl ClickCounter {
     }
 }
 
-const MODIFIERS: [u32; 8] = [0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C];
+/// Shift, Control, Alt and the two Windows keys. Raw input does not tell left from right.
+const MODIFIERS: [u32; 5] = [0x10, 0x11, 0x12, 0x5B, 0x5C];
 
 unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
@@ -88,38 +88,29 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
     unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
 }
 
-unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code >= 0 {
-        if let Some(state) = HOOK.get() {
-            let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
-            if info.dwExtraInfo != OWN_EVENT {
-                let down = matches!(wparam as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
-                let modifier = MODIFIERS.contains(&info.vkCode);
-                if modifier && down {
-                    state.held.key_down(info.vkCode);
-                } else if modifier {
-                    state.held.key_up(info.vkCode);
-                }
-                if down {
-                    (state.on_event)(HookEvent::KeyDown);
-                }
-            }
-        }
-    }
-    unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
-}
-
 pub fn start_hook(held: Arc<HeldKeys>, on_event: impl Fn(HookEvent) + Send + Sync + 'static) -> Result<(), String> {
-    HOOK.set(HookState { held, on_event: Box::new(on_event), clicks: Mutex::default() })
+    HOOK.set(HookState { on_event: Box::new(on_event), clicks: Mutex::default() })
         .map_err(|_| "The hook is already running.".to_string())?;
+    // Keys are only listened to, never hooked: a keyboard hook in this process stops Unikey
+    // from typing Vietnamese into Fluent's own windows.
+    raw_keys::start(move |key, down| {
+        let modifier = MODIFIERS.contains(&key);
+        if modifier && down {
+            held.key_down(key);
+        } else if modifier {
+            held.key_up(key);
+        }
+        if down && let Some(state) = HOOK.get() {
+            (state.on_event)(HookEvent::KeyDown);
+        }
+    })?;
     let (ready, started) = mpsc::channel();
     thread::Builder::new()
         .name("fluent-hook".into())
         .spawn(move || unsafe {
             let module = GetModuleHandleW(std::ptr::null());
             let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), module, 0);
-            let keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), module, 0);
-            if mouse.is_null() || keyboard.is_null() {
+            if mouse.is_null() {
                 let _ = ready.send(Err("The mouse hook could not be installed.".to_string()));
                 return;
             }
